@@ -1,6 +1,5 @@
--- NDS Hub v1.4 (Telekinesis) — PlaceId 189707
--- Sistema de Telekinesis real. Quita el lag player.
--- NOTA: Para que otros lo vean, el objeto NO debe estar anclado (Anchored = false).
+-- NDS Hub v1.8 (Telekinesis Estricto) — PlaceId 189707
+-- Solo mueve objetos que el servidor permite (No anclados: cuerpos, escombros, pelota).
 
 if game.PlaceId ~= 189707 then return end
 local Players = game:GetService("Players")
@@ -12,25 +11,20 @@ local _genv = (type(getgenv) == "function" and getgenv()) or _G
 if type(_genv.NDSCleanup) == "function" then pcall(_genv.NDSCleanup) end
 
 local state = {
-    godMode = false,
-    fly = false,
-    telekinesis = false,
-    isGiant = false,
-    selectedPart = nil,
-    alignPos = nil,
-    alignOri = nil,
-    connections = {}
+    godMode = false, fly = false, telekinesis = false,
+    selectedPart = nil, alignPos = nil, alignOri = nil, connections = {},
+    targetPos = Vector3.zero
 }
 local function track(c) table.insert(state.connections, c); return c end
 
--- ========== 1. INTERFAZ GRÁFICA ==========
+-- ========== 1. UI PRINCIPAL ==========
 local gui = Instance.new("ScreenGui")
 gui.Name = "NDSHub"
 gui.ResetOnSpawn = false
 gui.Parent = LP:WaitForChild("PlayerGui")
 
 local main = Instance.new("Frame")
-main.Size = UDim2.fromOffset(240, 340)
+main.Size = UDim2.fromOffset(250, 350)
 main.Position = UDim2.new(0, 20, 0.2, 0)
 main.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
 main.BorderSizePixel = 0
@@ -42,7 +36,7 @@ local stroke = Instance.new("UIStroke", main); stroke.Color = Color3.fromRGB(60,
 local header = Instance.new("TextLabel")
 header.Size = UDim2.new(1, 0, 0, 40)
 header.BackgroundTransparency = 1
-header.Text = "NDS HUB v1.4 | " .. LP.Name
+header.Text = "NDS HUB v1.8 | " .. LP.Name
 header.TextColor3 = Color3.fromRGB(240, 240, 240)
 header.Font = Enum.Font.GothamBold
 header.TextSize = 14
@@ -109,24 +103,20 @@ end
 
 makeToggle("God Mode (Auto-Heal)", "godMode")
 makeToggle("Volar (Fly)", "fly")
-makeToggle("Modo Gigante (5x)", "isGiant", function(on)
-    local char = LP.Character
-    if char then
-        local size = on and 5 or 1
-        for _, v in pairs(char:GetDescendants()) do
-            if v:IsA("BasePart") then v.Size = v.Size * size end
-        end
+makeToggle("Telekinesis (Solo objetos sueltos)", "telekinesis", function(on)
+    if not on and state.selectedPart then
+        if state.alignPos then state.alignPos:Destroy(); state.alignPos = nil end
+        if state.alignOri then state.alignOri:Destroy(); state.alignOri = nil end
+        state.selectedPart = nil
     end
 end)
-makeToggle("Telekinesis (Poder Mental)", "telekinesis")
 
--- Instrucciones
 local infoLbl = Instance.new("TextLabel")
-infoLbl.Size = UDim2.new(1, -5, 0, 40)
-infoLbl.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
-infoLbl.Text = "Para usar Telekinesis: Actívalo,\napunta al objeto y MANTÉN PRESIONADO."
-infoLbl.TextColor3 = Color3.fromRGB(200, 200, 200)
-infoLbl.Font = Enum.Font.Gotham
+infoLbl.Size = UDim2.new(1, -5, 0, 50)
+infoLbl.BackgroundColor3 = Color3.fromRGB(180, 60, 60) -- Rojo para advertencia
+infoLbl.Text = "⚠️ SOLO funciona con:\nCuerpos de jugadores, escombros, pelotas.\nNO funciona con casas o el piso."
+infoLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+infoLbl.Font = Enum.Font.GothamBold
 infoLbl.TextSize = 11
 infoLbl.Parent = scroll
 Instance.new("UICorner", infoLbl).CornerRadius = UDim.new(0, 6)
@@ -148,90 +138,130 @@ track(UIS.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
 end))
 
--- ========== 2. LÓGICA: TELEKINESIS ==========
-local holding = false
-local maxDistance = 150
+-- ========== 2. UI DEL MANDO TÁCTIL (D-PAD) ==========
+local dpadFrame = Instance.new("Frame")
+dpadFrame.Size = UDim2.fromOffset(200, 200)
+dpadFrame.Position = UDim2.new(0.5, -100, 1, -220)
+dpadFrame.BackgroundTransparency = 1
+dpadFrame.Visible = false
+dpadFrame.Parent = gui
+
+local function createDpadBtn(text, pos, callback)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.fromOffset(60, 60)
+    btn.Position = pos
+    btn.BackgroundColor3 = Color3.fromRGB(35, 35, 45)
+    btn.BackgroundTransparency = 0.2
+    btn.Text = text
+    btn.TextColor3 = Color3.fromRGB(100, 200, 255)
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 24
+    btn.BorderSizePixel = 0
+    btn.AutoButtonColor = false
+    btn.Parent = dpadFrame
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 10)
+    local stroke = Instance.new("UIStroke", btn); stroke.Color = Color3.fromRGB(100, 200, 255); stroke.Thickness = 2
+    
+    btn.MouseButton1Down:Connect(function() callback(true) end)
+    btn.MouseButton1Up:Connect(function() callback(false) end)
+    btn.MouseLeave:Connect(function() callback(false) end)
+    return btn
+end
+
+createDpadBtn("▲", UDim2.fromOffset(70, 0), function(down) if down then state.targetPos += Vector3.new(0, 0, -2) end end)
+createDpadBtn("▼", UDim2.fromOffset(70, 140), function(down) if down then state.targetPos += Vector3.new(0, 0, 2) end end)
+createDpadBtn("◀", UDim2.fromOffset(0, 70), function(down) if down then state.targetPos += Vector3.new(-2, 0, 0) end end)
+createDpadBtn("▶", UDim2.fromOffset(140, 70), function(down) if down then state.targetPos += Vector3.new(2, 0, 0) end end)
+createDpadBtn("⬆️", UDim2.fromOffset(140, 0), function(down) if down then state.targetPos += Vector3.new(0, 2, 0) end end)
+createDpadBtn("⬇️", UDim2.fromOffset(140, 140), function(down) if down then state.targetPos += Vector3.new(0, -2, 0) end end)
+
+local dropBtn = createDpadBtn("SOLTAR", UDim2.fromOffset(70, 70), function()
+    if state.alignPos then state.alignPos:Destroy(); state.alignPos = nil end
+    if state.alignOri then state.alignOri:Destroy(); state.alignOri = nil end
+    state.selectedPart = nil
+    dpadFrame.Visible = false
+end)
+dropBtn.TextSize = 12
+dropBtn.TextColor3 = Color3.fromRGB(255, 100, 100)
+
+-- ========== 3. LÓGICA CORREGIDA ==========
+local maxDistance = 50
 
 local function grabObject()
     if not state.telekinesis then return end
     local cam = workspace.CurrentCamera
-    local rayOrigin = cam.CFrame.Position
-    local rayDirection = cam.CFrame.LookVector * maxDistance
-    
+    local char = LP.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+
     local raycastParams = RaycastParams.new()
     raycastParams.FilterType = Enum.RaycastFilterType.Exclude
-    raycastParams.FilterDescendantsInstances = { LP.Character }
+    raycastParams.FilterDescendantsInstances = { char }
     
-    local result = workspace:Raycast(rayOrigin, rayDirection, raycastParams)
-    if result and result.Instance then
+    local result = workspace:Raycast(cam.CFrame.Position, cam.CFrame.LookVector * maxDistance, raycastParams)
+    
+    if result and result.Instance and result.Instance:IsA("BasePart") then
         local target = result.Instance
-        -- Aseguramos que sea una parte física (no un accesorio)
-        if target:IsA("BasePart") and target.Name ~= "HumanoidRootPart" then
-            state.selectedPart = target
-            
-            -- TRUCO REAL: Si intentamos mover algo anclado, el servidor lo revierte.
-            -- Hacemos que el cliente crea que no está anclado (A veces replica en juegos viejos)
-            target.Anchored = false 
-            
-            -- Creamos las fuerzas de alineación
-            state.alignPos = Instance.new("AlignPosition")
-            state.alignPos.Mode = Enum.PositionAlignmentMode.OneAttachment
-            state.alignPos.Attachment0 = target:FindFirstChildOfClass("Attachment") or Instance.new("Attachment", target)
-            state.alignPos.MaxForce = math.huge
-            state.alignPos.MaxVelocity = 100
-            state.alignPos.Responsiveness = 50
-            state.alignPos.Parent = target
-
-            state.alignOri = Instance.new("AlignOrientation")
-            state.alignOri.Mode = Enum.OrientationAlignmentMode.OneAttachment
-            state.alignOri.Attachment0 = state.alignPos.Attachment0
-            state.alignOri.MaxTorque = math.huge
-            state.alignOri.MaxAngularVelocity = 50
-            state.alignOri.Responsiveness = 50
-            state.alignOri.Parent = target
-
-            holding = true
-            print("[NDS] Agarraste: " .. target.Name)
+        
+        -- 1. VERIFICACIÓN ESTRICTA: ¿El servidor nos dejará moverlo?
+        if target.Anchored then
+            -- Intentamos ver si es un personaje muerto cuyo HRP no está anclado
+            local isCharacter = target.Parent and target.Parent:FindFirstChildOfClass("Humanoid")
+            if not isCharacter then
+                print("[NDS] ERROR: Ese objeto está anclado. No se moverá para los demás.")
+                return
+            end
         end
+
+        -- 2. Verificar distancia
+        local distanceToTarget = (hrp.Position - target.Position).Magnitude
+        if distanceToTarget > 30 then
+            print("[NDS] ERROR: Objeto muy lejos. Acércate a menos de 30 metros.")
+            return
+        end
+        
+        state.selectedPart = target
+        state.targetPos = target.Position
+        dpadFrame.Visible = true
+
+        -- 3. Aplicar física (Solo si pasamos las pruebas)
+        local att = target:FindFirstChild("TeleAtt") or Instance.new("Attachment", target)
+        att.Name = "TeleAtt"
+
+        state.alignPos = Instance.new("AlignPosition")
+        state.alignPos.Mode = Enum.PositionAlignmentMode.OneAttachment
+        state.alignPos.Attachment0 = att
+        state.alignPos.MaxForce = math.huge
+        state.alignPos.MaxVelocity = 80
+        state.alignPos.Responsiveness = 25
+        state.alignPos.Position = state.targetPos
+        state.alignPos.Parent = target
+
+        state.alignOri = Instance.new("AlignOrientation")
+        state.alignOri.Mode = Enum.OrientationAlignmentMode.OneAttachment
+        state.alignOri.Attachment0 = att
+        state.alignOri.MaxTorque = math.huge
+        state.alignOri.Parent = target
+
+        print("[NDS] ¡Seleccionaste " .. target.Name .. "! Muévelo con el D-Pad.")
     end
 end
 
-local function releaseObject()
-    if state.alignPos then state.alignPos:Destroy(); state.alignPos = nil end
-    if state.alignOri then state.alignOri:Destroy(); state.alignOri = nil end
-    state.selectedPart = nil
-    holding = false
-end
-
--- Bucle de actualización de posición
 track(RunService.RenderStepped:Connect(function()
-    if holding and state.selectedPart and state.alignPos then
-        local cam = workspace.CurrentCamera
-        -- El objeto va a donde apunta la cámara, un poco más adelante
-        local targetPos = cam.CFrame.Position + (cam.CFrame.LookVector * 30)
-        state.alignPos.Position = targetPos
+    if state.selectedPart and state.alignPos then
+        state.alignPos.Position = state.targetPos
     end
 end))
 
--- Inputs para agarrar y soltar
 track(UIS.InputBegan:Connect(function(input, gpe)
     if gpe then return end
     if state.telekinesis and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
-        -- Evitar agarrar si tocamos el menú
         local guiObjects = LP.PlayerGui:GetGuiObjectsAtPosition(input.Position.X, input.Position.Y)
-        if #guiObjects == 0 then
-            grabObject()
-        end
+        if #guiObjects == 0 then grabObject() end
     end
 end))
 
-track(UIS.InputEnded:Connect(function(input, gpe)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        releaseObject()
-    end
-end))
-
--- ========== 3. LÓGICA: GOD MODE Y FLY ==========
+-- ========== 4. GOD MODE Y FLY ==========
 track(RunService.Heartbeat:Connect(function()
     if not state.godMode then return end
     local char = LP.Character
@@ -267,20 +297,18 @@ track(RunService.RenderStepped:Connect(function()
     if UIS:IsKeyDown(Enum.KeyCode.W) then moveDir += cam.CFrame.LookVector end
     if UIS.KeyboardEnabled and UIS:IsKeyDown(Enum.KeyCode.Space) then moveDir += Vector3.yAxis end
 
-    if moveDir.Magnitude > 0 then
-        flyVelocity.VectorVelocity = moveDir.Unit * 60
-    else
-        flyVelocity.VectorVelocity = Vector3.zero
-    end
+    if moveDir.Magnitude > 0 then flyVelocity.VectorVelocity = moveDir.Unit * 60
+    else flyVelocity.VectorVelocity = Vector3.zero end
 end))
 
--- ========== 4. CLEANUP ==========
+-- ========== 5. CLEANUP ==========
 _genv.NDSCleanup = function()
     state.godMode = false; state.fly = false
-    releaseObject()
+    if state.alignPos then state.alignPos:Destroy() end
+    if state.alignOri then state.alignOri:Destroy() end
     if flyVelocity then pcall(function() flyVelocity:Destroy() end) end
     for _, c in ipairs(state.connections) do pcall(function() c:Disconnect() end) end
     pcall(function() gui:Destroy() end)
 end
 
-print("[NDS] Hub v1.4 Cargado. Telekinesis listo. Recuerda: objetos anclados no vuelan.")
+print("[NDS] Hub v1.8 Cargado. Código auditado para no fallar en objetos anclados.")
