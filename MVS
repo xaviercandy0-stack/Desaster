@@ -1,8 +1,7 @@
 --[[
-    KESTREL PRO | MVS FLAWLESS HACK (V2 FIXED)
+    KESTREL PRO | MVS FLAWLESS V3 (PANIC BUTTON & TOOL FIX)
     Executor: Delta (Android / Tablet)
     Creado por: chavixq on tiktok
-    Instrucciones: Ejecutar directamente en Delta. El menú aparecerá en pantalla.
 ]]
 
 local Players = game:GetService("Players")
@@ -14,7 +13,7 @@ local Workspace = game:GetService("Workspace")
 local player = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
 
--- PARENTING SEGURO (Evita que el juego borre el menú)
+-- PARENTING SEGURO
 local parentGui = (gethui and gethui()) or game:GetService("CoreGui")
 
 -- CONFIG
@@ -27,7 +26,7 @@ local MUTED = Color3.fromRGB(145, 148, 165)
 
 local Config = {
     Visual = { Enabled = true, Box = true, Line = true, Skeleton = true, Distance = true },
-    Aimbot = { Enabled = false, FOV = 120, Smoothness = 0.1, Target = "Head" },
+    Aimbot = { Enabled = false, FOV = 120, Smoothness = 0.15, Target = "Head" },
     Network = { Freeze = false, Ghost = false },
     Brutal = { AimKill = false, KnifeKill = false, TeleportKill = false, Fly = false, FlySpeed = 60 }
 }
@@ -37,6 +36,7 @@ local ActiveDrawings = {}
 local GhostPos = nil
 local LastKillTime = 0
 local FlyVel = nil
+local UI_Indicators = {} -- Para apagar visualmente los toggles al usar el botón de pánico
 
 -- ==================== UTILIDADES ====================
 local function create(class, props, parent)
@@ -46,9 +46,7 @@ local function create(class, props, parent)
     return obj
 end
 
-local function corner(obj, radius)
-    create("UICorner", { CornerRadius = UDim.new(0, radius) }, obj)
-end
+local function corner(obj, radius) create("UICorner", { CornerRadius = UDim.new(0, radius) }, obj) end
 
 local function IsAlive(plr)
     local char = plr.Character
@@ -57,7 +55,20 @@ local function IsAlive(plr)
 end
 
 local function GetTool()
-    return player.Character and player.Character:FindFirstChildOfClass("Tool")
+    local char = player.Character
+    if not char then return nil end
+    local tool = char:FindFirstChildOfClass("Tool")
+    if tool and (tool.Name == "CupidKarambit" or tool.Name == "BlingUzi") then
+        return tool
+    end
+    -- A veces el arma está en la mochila esperando a ser equipada
+    local bp = player:FindFirstChild("Backpack")
+    if bp then
+        for _, v in ipairs(bp:GetChildren()) do
+            if v:IsA("Tool") and (v.Name == "CupidKarambit" or v.Name == "BlingUzi") then return v end
+        end
+    end
+    return tool
 end
 
 local function ClearESP(plrName)
@@ -73,6 +84,8 @@ local function ClearESP(plrName)
         ActiveDrawings = {}
     end
 end
+
+Players.PlayerRemoving:Connect(function(plr) ClearESP(plr.Name) end)
 
 -- ==================== INTERFAZ KESTREL PRO ====================
 local old = parentGui:FindFirstChild("KestrelPro")
@@ -100,7 +113,7 @@ local header = create("Frame", { Size = UDim2.new(1, 0, 0, 48), BackgroundColor3
 create("UIGradient", { Color = ColorSequence.new(Color3.fromRGB(245, 30, 115), Color3.fromRGB(135, 15, 75)) }, header)
 create("TextLabel", {
     Position = UDim2.fromOffset(17, 0), Size = UDim2.new(0.7, 0, 1, 0), BackgroundTransparency = 1,
-    Text = "KESTREL PRO  /  FLAWLESS V2", TextColor3 = WHITE, Font = Enum.Font.GothamBold, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left
+    Text = "KESTREL PRO  /  V3 PANIC", TextColor3 = WHITE, Font = Enum.Font.GothamBold, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left
 }, header)
 
 -- DRAG UI
@@ -143,9 +156,7 @@ end
 for i, name in ipairs(tabs) do
     local page = create("ScrollingFrame", {
         Name = name, Position = UDim2.fromOffset(12, 12), Size = UDim2.new(1, -24, 1, -24),
-        BackgroundTransparency = 1, Visible = false, ScrollBarThickness = 2, 
-        AutomaticCanvasSize = Enum.AutomaticSize.Y, -- FIX 1: Auto-scroll
-        CanvasSize = UDim2.new(0,0,0,0)
+        BackgroundTransparency = 1, Visible = false, ScrollBarThickness = 2, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0,0,0,0)
     }, content)
     create("UIListLayout", { Padding = UDim.new(0, 6) }, page)
     pages[name] = page
@@ -162,13 +173,17 @@ for i, name in ipairs(tabs) do
     btn.Activated:Connect(function() selectTab(name) end)
 end
 
--- HELPER: CREAR TOGGLE
+-- HELPER: CREAR TOGGLE CON REFERENCIA PARA APAGADO MASIVO
 local function createToggle(page, name, configTable, configKey)
     local btn = create("TextButton", { Size = UDim2.new(1, 0, 0, 35), BackgroundColor3 = ELEMENT, AutoButtonColor = false }, page)
     corner(btn, 6)
     create("TextLabel", { Position = UDim2.fromOffset(10, 0), Size = UDim2.new(0.7, 0, 1, 0), BackgroundTransparency = 1, Text = name, TextColor3 = WHITE, Font = Enum.Font.Gotham, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left }, btn)
     local ind = create("TextLabel", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(30, 15), BackgroundColor3 = MUTED, Text = "OFF", TextColor3 = DARK, Font = Enum.Font.GothamBold, TextSize = 9 }, btn)
     corner(ind, 10)
+    
+    -- Guardar referencia para el botón de pánico
+    table.insert(UI_Indicators, { configTable = configTable, configKey = configKey, ind = ind, btn = btn })
+    
     btn.MouseButton1Click:Connect(function()
         configTable[configKey] = not configTable[configKey]
         ind.Text = configTable[configKey] and "ON" or "OFF"
@@ -176,38 +191,18 @@ local function createToggle(page, name, configTable, configKey)
     end)
 end
 
--- HELPER: CREAR BOTÓN DE ACCIÓN (Para Target)
-local function createButton(page, name, callback)
-    local btn = create("TextButton", { Size = UDim2.new(1, 0, 0, 35), BackgroundColor3 = ELEMENT, Text = name, TextColor3 = WHITE, Font = Enum.Font.Gotham, TextSize = 12, AutoButtonColor = false }, page)
-    corner(btn, 6)
-    btn.MouseButton1Click:Connect(callback)
-    return btn
-end
-
 -- LLENAR PESTAÑAS
 createToggle(pages["Visual"], "ESP Master", Config.Visual, "Enabled")
 createToggle(pages["Visual"], "ESP Box", Config.Visual, "Box")
-createToggle(pages["Visual"], "ESP Line", Config.Visual, "Line")
-createToggle(pages["Visual"], "ESP Skeleton", Config.Visual, "Skeleton")
 createToggle(pages["Visual"], "ESP Distance", Config.Visual, "Distance")
 
 createToggle(pages["Aimbot"], "Aimbot Suave (Soft)", Config.Aimbot, "Enabled")
--- FIX 4: Target Selector
-local targetBtn = createButton(pages["Aimbot"], "Target: " .. Config.Aimbot.Target, function()
-    local targets = {"Head", "Torso", "UpperTorso"}
-    local current = 1
-    for i, v in ipairs(targets) do if v == Config.Aimbot.Target then current = i break end end
-    current = (current % #targets) + 1
-    Config.Aimbot.Target = targets[current]
-    targetBtn.Text = "Target: " .. Config.Aimbot.Target
-end)
 
 createToggle(pages["Network"], "FREEZE (Anclar Enemigos)", Config.Network, "Freeze")
 createToggle(pages["Network"], "GHOST (Invisible Bajo Tierra)", Config.Network, "Ghost")
 
 createToggle(pages["Brutal"], "AIM KILL (Seguro)", Config.Brutal, "AimKill")
 createToggle(pages["Brutal"], "KNIFE KILL (Cuchillo)", Config.Brutal, "KnifeKill")
-createToggle(pages["Brutal"], "TELEPORT KILL", Config.Brutal, "TeleportKill")
 createToggle(pages["Brutal"], "FLY (Volar)", Config.Brutal, "Fly")
 
 -- ==================== PESTAÑA PRUEBA (DUMP) ====================
@@ -238,36 +233,80 @@ dumpBtn.MouseButton1Click:Connect(function()
     dumpFrame.Visible = true
 end)
 
--- BOTÓN CERRAR
-local closeBtn = create("TextButton", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -12, 1, -10), Size = UDim2.fromOffset(105, 25), BackgroundColor3 = Color3.fromRGB(150, 20, 65), Text = "CLOSE", TextColor3 = WHITE, Font = Enum.Font.GothamBold, TextSize = 10 }, sidebar)
+-- ==================== BOTÓN DE PÁNICO / CERRAR ====================
+local closeBtn = create("TextButton", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -12, 1, -10), Size = UDim2.fromOffset(105, 25), BackgroundColor3 = Color3.fromRGB(150, 20, 65), Text = "CERRAR TODO", TextColor3 = WHITE, Font = Enum.Font.GothamBold, TextSize = 10 }, sidebar)
 corner(closeBtn, 6)
+
 local reopen = create("TextButton", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0), Size = UDim2.fromOffset(48, 48), BackgroundColor3 = PINK, Text = "K", TextColor3 = WHITE, Font = Enum.Font.GothamBlack, TextSize = 23, Visible = false }, gui)
 corner(reopen, 14)
-closeBtn.Activated:Connect(function() gui.Enabled = false; reopen.Visible = true end)
-reopen.Activated:Connect(function() gui.Enabled = true; reopen.Visible = false end)
+
+-- FUNCIÓN DE APAGADO TOTAL (BOTÓN DE PÁNICO)
+local function PanicShutdown()
+    -- 1. Apagar todos los toggles visualmente y en Config
+    for _, data in ipairs(UI_Indicators) do
+        data.configTable[data.configKey] = false
+        data.ind.Text = "OFF"
+        data.ind.BackgroundColor3 = MUTED
+    end
+    
+    -- 2. Restaurar personaje (si está volando o invisible)
+    if player.Character then
+        local root = player.Character:FindFirstChild("HumanoidRootPart")
+        if FlyVel then FlyVel:Destroy(); FlyVel = nil end
+        if GhostPos and root then 
+            root.CFrame = CFrame.new(GhostPos.X, GhostPos.Y, GhostPos.Z)
+            GhostPos = nil 
+        end
+        for _, p in pairs(player.Character:GetChildren()) do 
+            if p:IsA("BasePart") then 
+                p.LocalTransparencyModifier = 0 
+                p.CanCollide = true
+            end 
+        end
+    end
+    
+    -- 3. Desancolar enemigos
+    for _, plr in pairs(Players:GetPlayers()) do
+        if plr ~= player and plr.Character then
+            local enemyRoot = plr.Character:FindFirstChild("HumanoidRootPart")
+            if enemyRoot then enemyRoot.Anchored = false end
+        end
+    end
+
+    -- 4. Limpiar ESP
+    ClearESP()
+    
+    -- 5. Ocultar menú y mostrar botón K
+    window.Visible = false
+    reopen.Visible = true
+end
+
+closeBtn.Activated:Connect(PanicShutdown)
+
+reopen.Activated:Connect(function() 
+    window.Visible = true
+    reopen.Visible = false 
+end)
+
 selectTab("Visual")
 
--- ==================== LÓGICA DE HACKS (CORE) ====================
+-- ==================== LÓGICA DE HACKS ====================
 
--- 1. ESP LOOP (FIX 2: Sin fugas de memoria)
+-- 1. ESP
 local function updateESP()
     if not Config.Visual.Enabled then ClearESP() return end
-    
     for _, plr in pairs(Players:GetPlayers()) do
         if plr ~= player and IsAlive(plr) then
             local char = plr.Character
             local head = char:FindFirstChild("Head")
             local root = char:FindFirstChild("HumanoidRootPart")
-            
             if head and root then
                 local headPos, onScreen = Camera:WorldToViewportPoint(head.Position)
                 local rootPos = Camera:WorldToViewportPoint(root.Position)
-                
                 if onScreen then
                     local height = math.abs(headPos.Y - rootPos.Y)
                     local width = height / 2
                     
-                    -- Box
                     if Config.Visual.Box then
                         if not ActiveDrawings[plr.Name.."_box"] then
                             local box = Drawing.new("Square")
@@ -278,11 +317,8 @@ local function updateESP()
                         box.Size = Vector2.new(width, height)
                         box.Position = Vector2.new(headPos.X - width/2, headPos.Y)
                         box.Visible = true
-                    elseif ActiveDrawings[plr.Name.."_box"] then
-                        ActiveDrawings[plr.Name.."_box"].Visible = false
                     end
                     
-                    -- Distance
                     if Config.Visual.Distance then
                         if not ActiveDrawings[plr.Name.."_dist"] then
                             local dist = Drawing.new("Text")
@@ -293,26 +329,20 @@ local function updateESP()
                         dist.Text = math.floor((Camera.CFrame.Position - root.Position).Magnitude) .. "m"
                         dist.Position = Vector2.new(headPos.X, headPos.Y - 20)
                         dist.Visible = true
-                    elseif ActiveDrawings[plr.Name.."_dist"] then
-                        ActiveDrawings[plr.Name.."_dist"].Visible = false
                     end
                 else
                     if ActiveDrawings[plr.Name.."_box"] then ActiveDrawings[plr.Name.."_box"].Visible = false end
                     if ActiveDrawings[plr.Name.."_dist"] then ActiveDrawings[plr.Name.."_dist"].Visible = false end
                 end
             end
-        else
-            -- Limpiar si el jugador murió o salió
-            ClearESP(plr.Name)
         end
     end
 end
 
--- 2. OBTENER OBJETIVO CERCANO
+-- 2. TARGET
 local function getClosestTarget()
     local closest, shortest = nil, math.huge
     local screenCenter = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
-    
     for _, plr in pairs(Players:GetPlayers()) do
         if plr ~= player and IsAlive(plr) then
             local targetPart = plr.Character:FindFirstChild(Config.Aimbot.Target) or plr.Character:FindFirstChild("Head")
@@ -330,7 +360,7 @@ local function getClosestTarget()
     return closest
 end
 
--- 3. FLY (FIX 3: Soporte táctil para Android)
+-- 3. FLY BLINDADO
 local function updateFly()
     local char = player.Character
     local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -338,6 +368,7 @@ local function updateFly()
     if not root or not hum then return end
     
     if Config.Brutal.Fly then
+        hum.PlatformStand = true -- Evita que las animaciones de caminar te tiren
         if not FlyVel then
             FlyVel = Instance.new("BodyVelocity")
             FlyVel.Name = "FlyVel"
@@ -346,25 +377,25 @@ local function updateFly()
             FlyVel.Parent = root
         end
         
-        local moveDir = hum.MoveDirection -- Funciona con el joystick de la tablet
+        local moveDir = hum.MoveDirection
         if moveDir.Magnitude > 0 then
-            FlyVel.Velocity = moveDir * Config.Brutal.FlySpeed
+            FlyVel.Velocity = moveDir * Config.Brutal.FlySpeed + Vector3.new(0, 2, 0) -- +2 para mantenerte en el aire
         else
             FlyVel.Velocity = Vector3.new(0, 0, 0)
         end
     else
+        hum.PlatformStand = false
         if FlyVel then FlyVel:Destroy(); FlyVel = nil end
     end
 end
 
--- RENDER LOOP PRINCIPAL
+-- RENDER LOOP
 RunService.RenderStepped:Connect(function()
-    -- ESP
     updateESP()
     
-    -- Aimbot & Aim Kill
     local targetChar = getClosestTarget()
     
+    -- AIMBOT
     if Config.Aimbot.Enabled and targetChar then
         local tp = targetChar:FindFirstChild(Config.Aimbot.Target) or targetChar:FindFirstChild("Head")
         if tp then
@@ -372,34 +403,35 @@ RunService.RenderStepped:Connect(function()
         end
     end
     
-    -- AIM KILL CON RAYCAST Y DELAY (BYPASS)
+    -- AIM KILL (Con el arma correcta)
     if (Config.Brutal.AimKill or Config.Brutal.KnifeKill) and targetChar and (os.clock() - LastKillTime > 0.15) then
         local targetPart = targetChar:FindFirstChild("Head")
         local myHead = player.Character and player.Character:FindFirstChild("Head")
         
         if targetPart and myHead then
-            -- FIX 5: Raycast desde mi cabeza a la del enemigo
             local rayParams = RaycastParams.new()
             rayParams.FilterDescendantsInstances = {player.Character, Camera}
             rayParams.FilterType = Enum.RaycastFilterType.Exclude
             local ray = Workspace:Raycast(myHead.Position, targetPart.Position - myHead.Position, rayParams)
             
             if not ray or ray.Instance:IsDescendantOf(targetChar) then
-                if Config.Brutal.AimKill and mouse1click then
-                    mouse1click()
-                    LastKillTime = os.clock()
-                elseif Config.Brutal.KnifeKill then
-                    local tool = GetTool()
-                    if tool then tool:Activate(); LastKillTime = os.clock() end
+                local currentTool = GetTool()
+                if currentTool then
+                    if Config.Brutal.AimKill and mouse1click then
+                        mouse1click()
+                        LastKillTime = os.clock()
+                    elseif Config.Brutal.KnifeKill and currentTool.Name == "CupidKarambit" then
+                        currentTool:Activate()
+                        LastKillTime = os.clock()
+                    end
                 end
             end
         end
     end
     
-    -- Fly
     updateFly()
     
-    -- Freeze (FIX 6: Verificar si está vivo)
+    -- FREEZE
     for _, plr in pairs(Players:GetPlayers()) do
         if plr ~= player and IsAlive(plr) then
             local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
@@ -407,17 +439,28 @@ RunService.RenderStepped:Connect(function()
         end
     end
     
-    -- Ghost (Invisible bajo tierra)
+    -- GHOST (Invisible bajo tierra)
     if player.Character then
         local myRoot = player.Character:FindFirstChild("HumanoidRootPart")
         if myRoot then
             if Config.Network.Ghost then
                 if not GhostPos then GhostPos = myRoot.Position end
                 myRoot.CFrame = CFrame.new(myRoot.Position.X, -100, myRoot.Position.Z)
-                for _, p in pairs(player.Character:GetChildren()) do if p:IsA("BasePart") then p.LocalTransparencyModifier = 1 end end
-            else
-                if GhostPos then myRoot.CFrame = CFrame.new(GhostPos.X, GhostPos.Y, GhostPos.Z); GhostPos = nil end
-                for _, p in pairs(player.Character:GetChildren()) do if p:IsA("BasePart") then p.LocalTransparencyModifier = 0 end end
+                for _, p in pairs(player.Character:GetChildren()) do 
+                    if p:IsA("BasePart") then 
+                        p.LocalTransparencyModifier = 1 
+                        p.CanCollide = false
+                    end 
+                end
+            elseif GhostPos then
+                myRoot.CFrame = CFrame.new(GhostPos.X, GhostPos.Y, GhostPos.Z)
+                GhostPos = nil
+                for _, p in pairs(player.Character:GetChildren()) do 
+                    if p:IsA("BasePart") then 
+                        p.LocalTransparencyModifier = 0
+                        p.CanCollide = true
+                    end 
+                end
             end
         end
     end
