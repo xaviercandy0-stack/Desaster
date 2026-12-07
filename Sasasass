@@ -1,0 +1,518 @@
+-- NDS Hub v4.2 (Stable) — PlaceId 189707
+-- Fix: GetMoveVector (móvil real), endRing idempotente, estado reseteado.
+
+if game.PlaceId ~= 189707 then return end
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+local LP = Players.LocalPlayer
+
+local _genv = (type(getgenv) == "function" and getgenv()) or _G
+if type(_genv.NDSCleanup) == "function" then pcall(_genv.NDSCleanup) end
+
+local state = {
+    godMode = false, fly = false, flyUp = false, flyDown = false,
+    targetPlayer = nil, ringActive = false, ringConn = nil, ringAbort = nil,
+    connections = {}
+}
+local function track(c) table.insert(state.connections, c); return c end
+
+-- ========== FORWARD DECLARATIONS ==========
+local finishRing, cleanupRing, startSuperRing
+local flyUpBtn, flyDownBtn
+
+-- Fuente de movimiento independiente de PlatformStand
+local Controls
+pcall(function()
+    local pm = require(LP:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule"))
+    Controls = pm:GetControls()
+end)
+
+-- ========== 1. UI PRINCIPAL ==========
+local gui = Instance.new("ScreenGui")
+gui.Name = "NDSHub"
+gui.ResetOnSpawn = false
+gui.Parent = LP:WaitForChild("PlayerGui")
+
+local main = Instance.new("Frame")
+main.Size = UDim2.fromOffset(250, 420)
+main.Position = UDim2.new(0, 20, 0.1, 0)
+main.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
+main.BorderSizePixel = 0
+main.Active = true
+main.Parent = gui
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 10)
+local stroke = Instance.new("UIStroke", main); stroke.Color = Color3.fromRGB(60, 60, 70)
+
+local header = Instance.new("TextLabel")
+header.Size = UDim2.new(1, 0, 0, 40)
+header.BackgroundTransparency = 1
+header.Text = "NDS HUB v4.2 | " .. LP.Name
+header.TextColor3 = Color3.fromRGB(240, 240, 240)
+header.Font = Enum.Font.GothamBold
+header.TextSize = 14
+header.Parent = main
+
+local scroll = Instance.new("ScrollingFrame")
+scroll.Size = UDim2.new(1, -20, 1, -50)
+scroll.Position = UDim2.fromOffset(10, 45)
+scroll.BackgroundTransparency = 1
+scroll.BorderSizePixel = 0
+scroll.ScrollBarThickness = 2
+scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+pcall(function() scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y end)
+scroll.Parent = main
+Instance.new("UIListLayout", scroll).Padding = UDim.new(0, 6)
+
+local function makeToggle(text, featureKey, callback)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, -5, 0, 36)
+    btn.BackgroundColor3 = Color3.fromRGB(38, 38, 46)
+    btn.Text = ""
+    btn.AutoButtonColor = false
+    btn.Parent = scroll
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, -60, 1, 0)
+    lbl.Position = UDim2.fromOffset(12, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = text
+    lbl.TextColor3 = Color3.fromRGB(235, 238, 245)
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextSize = 13
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = btn
+
+    local swBg = Instance.new("Frame")
+    swBg.Size = UDim2.fromOffset(36, 20)
+    swBg.Position = UDim2.new(1, -46, 0.5, -10)
+    swBg.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
+    swBg.Parent = btn
+    Instance.new("UICorner", swBg).CornerRadius = UDim.new(1, 0)
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.fromOffset(16, 16)
+    knob.Position = UDim2.fromOffset(2, 2)
+    knob.BackgroundColor3 = Color3.new(1, 1, 1)
+    knob.Parent = swBg
+    Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+    local function render()
+        local on = state[featureKey]
+        swBg.BackgroundColor3 = on and Color3.fromRGB(85, 170, 127) or Color3.fromRGB(60, 60, 70)
+        knob.Position = on and UDim2.fromOffset(18, 2) or UDim2.fromOffset(2, 2)
+    end
+    render()
+
+    btn.MouseButton1Click:Connect(function()
+        state[featureKey] = not state[featureKey]
+        render()
+        if callback then callback(state[featureKey]) end
+    end)
+end
+
+local function makeButton(text, callback, color)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, -5, 0, 36)
+    btn.BackgroundColor3 = color or Color3.fromRGB(60, 60, 80)
+    btn.Text = text
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 13
+    btn.AutoButtonColor = false
+    btn.Parent = scroll
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+    btn.MouseButton1Click:Connect(callback)
+    return btn
+end
+
+-- Selector de Jugador
+local playerListFrame = Instance.new("Frame")
+playerListFrame.Size = UDim2.new(1, -5, 0, 0)
+playerListFrame.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
+playerListFrame.Visible = false
+playerListFrame.Parent = scroll
+Instance.new("UICorner", playerListFrame).CornerRadius = UDim.new(0, 6)
+Instance.new("UIListLayout", playerListFrame).Padding = UDim.new(0, 2)
+
+local targetBtn = makeButton("Objetivo Ring: Ninguno ▼", function()
+    playerListFrame.Visible = not playerListFrame.Visible
+    if playerListFrame.Visible then
+        for _, child in ipairs(playerListFrame:GetChildren()) do
+            if child:IsA("TextButton") then child:Destroy() end
+        end
+        local count = 0
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LP then
+                count += 1
+                local b = Instance.new("TextButton")
+                b.Size = UDim2.new(1, -8, 0, 30)
+                b.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
+                b.Text = plr.Name
+                b.TextColor3 = Color3.new(1, 1, 1)
+                b.Font = Enum.Font.Gotham
+                b.TextSize = 12
+                b.Parent = playerListFrame
+                Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
+                b.MouseButton1Click:Connect(function()
+                    state.targetPlayer = plr
+                    targetBtn.Text = "Objetivo Ring: " .. plr.Name
+                    playerListFrame.Visible = false
+                end)
+            end
+        end
+        playerListFrame.Size = UDim2.new(1, -5, 0, count * 32 + 8)
+    end
+end, Color3.fromRGB(50, 50, 60))
+
+-- Botón de Super Ring
+local ringBtn = makeButton("¡ACTIVAR SUPER RING! 🌪️", function()
+    if state.ringActive then return end
+    state.ringActive = true
+    ringBtn.Text = "¡RING ACTIVO! (3s)"
+    ringBtn.BackgroundColor3 = Color3.fromRGB(180, 60, 60)
+    startSuperRing()
+    task.delay(3.6, function()
+        if state.ringActive then finishRing() end
+    end)
+end, Color3.fromRGB(60, 60, 80))
+
+function finishRing()
+    state.ringActive = false
+    if ringBtn and ringBtn.Parent then
+        ringBtn.Text = "¡ACTIVAR SUPER RING! 🌪️"
+        ringBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 80)
+    end
+end
+
+makeToggle("God Mode (Inmortal)", "godMode", function(on)
+    local char = LP.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum then
+        hum:SetStateEnabled(Enum.HumanoidStateType.Dead, not on)
+        hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, not on)
+        hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, not on)
+    end
+end)
+
+makeToggle("Volar (Fly)", "fly", function(on)
+    flyUpBtn.Visible = on
+    flyDownBtn.Visible = on
+    local char = LP.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum then hum.PlatformStand = on end
+end)
+
+-- Arrastrar ventana
+local dragging, dragStart, startPos
+header.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true; dragStart = input.Position; startPos = main.Position
+    end
+end)
+track(UIS.InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - dragStart
+        main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end))
+track(UIS.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
+end))
+
+-- ========== 2. UI: CONTROLES TÁCTILES ==========
+local dpadFrame = Instance.new("Frame")
+dpadFrame.Size = UDim2.fromOffset(80, 200)
+dpadFrame.Position = UDim2.new(0.5, -120, 0.5, -100)
+dpadFrame.BackgroundTransparency = 1
+dpadFrame.Parent = gui
+
+local function createDpadBtn(text, pos, size, callback)
+    local btn = Instance.new("TextButton")
+    btn.Size = size or UDim2.fromOffset(60, 60)
+    btn.Position = pos
+    btn.BackgroundColor3 = Color3.fromRGB(35, 35, 45)
+    btn.BackgroundTransparency = 0.3
+    btn.Text = text
+    btn.TextColor3 = Color3.fromRGB(100, 200, 255)
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 24
+    btn.BorderSizePixel = 0
+    btn.AutoButtonColor = false
+    btn.Parent = dpadFrame
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 10)
+    local st = Instance.new("UIStroke", btn); st.Color = Color3.fromRGB(100, 200, 255); st.Thickness = 2
+    btn.MouseButton1Down:Connect(function() callback(true) end)
+    btn.MouseButton1Up:Connect(function() callback(false) end)
+    btn.MouseLeave:Connect(function() callback(false) end)
+    return btn
+end
+
+flyUpBtn = createDpadBtn("⬆️", UDim2.fromOffset(10, 0), UDim2.fromOffset(60, 40), function(down) state.flyUp = down end)
+flyUpBtn.TextSize = 18
+flyUpBtn.Visible = false
+
+flyDownBtn = createDpadBtn("⬇️", UDim2.fromOffset(10, 160), UDim2.fromOffset(60, 40), function(down) state.flyDown = down end)
+flyDownBtn.TextSize = 18
+flyDownBtn.Visible = false
+
+-- ========== 3. LÓGICA: SUPER RING ==========
+function cleanupRing(ringParts, origCollide, oldFocus)
+    for _, data in ipairs(ringParts) do
+        if data.anchor and data.anchor.Parent then data.anchor:Destroy() end
+        if data.ap then data.ap:Destroy() end
+        if data.tq then data.tq:Destroy() end
+        if data.aAtt then data.aAtt:Destroy() end
+        if data.pAtt then data.pAtt:Destroy() end
+        if data.part and data.part.Parent and origCollide[data.part] ~= nil then
+            pcall(function() data.part.CanCollide = origCollide[data.part] end)
+        end
+    end
+    pcall(function() LP.ReplicationFocus = oldFocus end)
+end
+
+startSuperRing = function()
+    local char = LP.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then finishRing(); return end
+
+    local oldFocus = LP.ReplicationFocus
+    pcall(function() LP.ReplicationFocus = Workspace end)
+
+    local ringParts = {}
+    local origCollide = {}
+    local initialTargetHrp = nil
+    local done = false
+
+    local function endRing()
+        if done then return end
+        done = true
+        if state.ringConn then
+            pcall(function() state.ringConn:Disconnect() end)
+            state.ringConn = nil
+        end
+        cleanupRing(ringParts, origCollide, oldFocus)
+        state.ringAbort = nil
+        finishRing()
+    end
+
+    if state.targetPlayer and state.targetPlayer.Character then
+        initialTargetHrp = state.targetPlayer.Character:FindFirstChild("HumanoidRootPart")
+        if initialTargetHrp and (hrp.Position - initialTargetHrp.Position).Magnitude > 150 then
+            warn("[NDS] ABORTADO: El objetivo está a más de 150 studs.")
+            endRing()
+            return
+        end
+    end
+
+    local centerPos = initialTargetHrp and initialTargetHrp.Position or hrp.Position
+
+    for _, v in ipairs(Workspace:GetDescendants()) do
+        if #ringParts >= 60 then break end
+
+        if v:IsA("BasePart") and not v.Anchored
+        and not v:IsDescendantOf(char)
+        and not (v.Parent and (v.Parent:FindFirstChildOfClass("Humanoid") or v.Parent:FindFirstChild("Head")))
+        and v.Name ~= "Handle"
+        and v:GetMass() > 1
+        and (v.Size.X * v.Size.Y * v.Size.Z) > 5
+        and (v.Position - centerPos).Magnitude < 120 then
+
+            for _, x in ipairs(v:GetChildren()) do
+                if x:IsA("BodyMover") or x:IsA("RocketPropulsion") then x:Destroy() end
+            end
+            for _, n in ipairs({ "Attachment", "AlignPosition", "Torque" }) do
+                local c = v:FindFirstChild(n)
+                if c then c:Destroy() end
+            end
+
+            origCollide[v] = v.CanCollide
+            v.CanCollide = false
+
+            local anchor = Instance.new("Part")
+            anchor.Anchored = true
+            anchor.CanCollide = false
+            anchor.Transparency = 1
+            anchor.Size = Vector3.new(0.1, 0.1, 0.1)
+            anchor.CFrame = v.CFrame
+            anchor.Parent = Workspace
+
+            local aAtt = Instance.new("Attachment", anchor)
+            local pAtt = Instance.new("Attachment", v)
+
+            local Tq = Instance.new("Torque", v)
+            Tq.Attachment0 = pAtt
+            Tq.Torque = Vector3.new(1e4, 1e4, 1e4)
+
+            local AP = Instance.new("AlignPosition", v)
+            AP.MaxForce = math.huge
+            AP.MaxVelocity = math.huge
+            AP.Responsiveness = 100
+            AP.Attachment0 = pAtt
+            AP.Attachment1 = aAtt
+
+            table.insert(ringParts, { part = v, anchor = anchor, ap = AP, tq = Tq, aAtt = aAtt, pAtt = pAtt })
+        end
+    end
+
+    if #ringParts < 10 then
+        warn("[NDS] ABORTADO: Muy pocas partes cerca del objetivo (" .. #ringParts .. ").")
+        endRing()
+        return
+    end
+
+    print("[NDS] Super Ring generado con " .. #ringParts .. " partes.")
+
+    table.sort(ringParts, function(a, b) return a.part:GetMass() > b.part:GetMass() end)
+    for i = 1, math.min(10, #ringParts) do
+        if ringParts[i].part then ringParts[i].part.CanCollide = true end
+    end
+
+    local t0 = tick()
+    local lastRadiusUpdate = 0
+
+    state.ringConn = RunService.RenderStepped:Connect(function()
+        local char2 = LP.Character
+        local hrp2 = char2 and char2:FindFirstChild("HumanoidRootPart")
+        if not hrp2 then
+            endRing()
+            return
+        end
+
+        if tick() - lastRadiusUpdate > 0.066 then
+            pcall(function() sethiddenproperty(LP, "SimulationRadius", 500) end)
+            lastRadiusUpdate = tick()
+        end
+
+        local time = tick() - t0
+        local currentTargetHrp = nil
+
+        if state.targetPlayer then
+            local c = state.targetPlayer.Character
+            currentTargetHrp = c and c:FindFirstChild("HumanoidRootPart")
+            if not currentTargetHrp then
+                print("[NDS] Objetivo perdido. Fling abortado.")
+                endRing()
+                return
+            end
+        else
+            currentTargetHrp = hrp2
+        end
+
+        if time < 1.5 then
+            local orbitCenter = currentTargetHrp.Position
+            for i, data in ipairs(ringParts) do
+                local angle = (i * (math.pi * 2 / #ringParts)) + (time * 10)
+                local x = math.cos(angle) * 20
+                local z = math.sin(angle) * 20
+                data.anchor.CFrame = CFrame.new(orbitCenter + Vector3.new(x, 5, z))
+            end
+        else
+            for _, data in ipairs(ringParts) do
+                if data.anchor and data.anchor.Parent then
+                    data.anchor.CFrame = CFrame.new(currentTargetHrp.Position)
+                end
+            end
+            if time >= 3 then
+                print("[NDS] Fling terminado con éxito.")
+                endRing()
+            end
+        end
+    end)
+
+    state.ringAbort = endRing
+end
+
+-- ========== 4. LÓGICA: GOD MODE Y FLY ==========
+track(RunService.Heartbeat:Connect(function()
+    if not state.godMode then return end
+    local char = LP.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum then
+        if hum.MaxHealth < 1e9 then hum.MaxHealth = 1e9 end
+        if hum.Health < 1e9 then hum.Health = 1e9 end
+    end
+end))
+
+local flyVelocity, flyAtt
+track(RunService.RenderStepped:Connect(function()
+    if not state.fly then
+        if flyVelocity then flyVelocity:Destroy(); flyVelocity = nil end
+        if flyAtt then flyAtt:Destroy(); flyAtt = nil end
+        local char = LP.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum and hum.PlatformStand then hum.PlatformStand = false end
+        return
+    end
+
+    local char = LP.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hrp or not hum then return end
+
+    if not hum.PlatformStand then hum.PlatformStand = true end
+
+    if not flyVelocity or not flyVelocity.Parent then
+        if flyAtt then flyAtt:Destroy() end
+        flyAtt = Instance.new("Attachment", hrp)
+        flyVelocity = Instance.new("LinearVelocity", hrp)
+        flyVelocity.Attachment0 = flyAtt
+        flyVelocity.MaxForce = math.huge
+        flyVelocity.RelativeTo = Enum.ActuatorRelativeTo.World
+    end
+
+    local cam = Workspace.CurrentCamera
+    local moveDir = Vector3.zero
+
+    if Controls then
+        local mv = Controls:GetMoveVector()
+        if mv.Magnitude > 0.05 then
+            moveDir = cam.CFrame.LookVector * -mv.Z + cam.CFrame.RightVector * mv.X
+        end
+    else
+        moveDir = hum.MoveDirection
+    end
+
+    if state.flyUp then moveDir += Vector3.yAxis end
+    if state.flyDown then moveDir -= Vector3.yAxis end
+    if UIS:IsKeyDown(Enum.KeyCode.Space) then moveDir += Vector3.yAxis end
+    if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then moveDir -= Vector3.yAxis end
+
+    if moveDir.Magnitude > 0.05 then
+        flyVelocity.VectorVelocity = moveDir.Unit * 60
+    else
+        flyVelocity.VectorVelocity = Vector3.zero
+    end
+end))
+
+-- ========== 5. CLEANUP ==========
+_genv.NDSCleanup = function()
+    state.godMode = false
+    state.fly = false
+    state.flyUp = false
+    state.flyDown = false
+    state.ringActive = false
+
+    if state.ringAbort then
+        pcall(state.ringAbort)
+        state.ringAbort = nil
+    elseif state.ringConn then
+        pcall(function() state.ringConn:Disconnect() end)
+        state.ringConn = nil
+    end
+
+    if flyVelocity then pcall(function() flyVelocity:Destroy() end) end
+    if flyAtt then pcall(function() flyAtt:Destroy() end) end
+
+    local char = LP.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum then hum.PlatformStand = false end
+
+    for _, c in ipairs(state.connections) do pcall(function() c:Disconnect() end) end
+    table.clear(state.connections)
+    pcall(function() gui:Destroy() end)
+end
+
+print("[NDS] Hub v4.2 (Stable) Cargado.")
