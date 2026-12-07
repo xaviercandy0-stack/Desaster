@@ -1,5 +1,6 @@
--- NDS Hub v1.3 (Lag Player Físico) — PlaceId 189707
--- Sistema de presión física real: teletransporte caótico + escalado.
+-- NDS Hub v1.4 (Telekinesis) — PlaceId 189707
+-- Sistema de Telekinesis real. Quita el lag player.
+-- NOTA: Para que otros lo vean, el objeto NO debe estar anclado (Anchored = false).
 
 if game.PlaceId ~= 189707 then return end
 local Players = game:GetService("Players")
@@ -13,9 +14,11 @@ if type(_genv.NDSCleanup) == "function" then pcall(_genv.NDSCleanup) end
 local state = {
     godMode = false,
     fly = false,
-    targetPlayer = nil,
-    lagging = false,
+    telekinesis = false,
     isGiant = false,
+    selectedPart = nil,
+    alignPos = nil,
+    alignOri = nil,
     connections = {}
 }
 local function track(c) table.insert(state.connections, c); return c end
@@ -27,7 +30,7 @@ gui.ResetOnSpawn = false
 gui.Parent = LP:WaitForChild("PlayerGui")
 
 local main = Instance.new("Frame")
-main.Size = UDim2.fromOffset(240, 380)
+main.Size = UDim2.fromOffset(240, 340)
 main.Position = UDim2.new(0, 20, 0.2, 0)
 main.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
 main.BorderSizePixel = 0
@@ -39,7 +42,7 @@ local stroke = Instance.new("UIStroke", main); stroke.Color = Color3.fromRGB(60,
 local header = Instance.new("TextLabel")
 header.Size = UDim2.new(1, 0, 0, 40)
 header.BackgroundTransparency = 1
-header.Text = "NDS HUB v1.3 | " .. LP.Name
+header.Text = "NDS HUB v1.4 | " .. LP.Name
 header.TextColor3 = Color3.fromRGB(240, 240, 240)
 header.Font = Enum.Font.GothamBold
 header.TextSize = 14
@@ -104,93 +107,29 @@ local function makeToggle(text, featureKey, callback)
     end)
 end
 
-local function makeButton(text, callback, color)
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(1, -5, 0, 36)
-    btn.BackgroundColor3 = color or Color3.fromRGB(60, 60, 80)
-    btn.Text = text
-    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-    btn.Font = Enum.Font.GothamBold
-    btn.TextSize = 13
-    btn.AutoButtonColor = false
-    btn.Parent = scroll
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
-    btn.MouseButton1Click:Connect(callback)
-    return btn
-end
-
--- Selector de Jugador
-local playerListFrame = Instance.new("Frame")
-playerListFrame.Size = UDim2.new(1, -5, 0, 0)
-playerListFrame.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
-playerListFrame.Visible = false
-playerListFrame.Parent = scroll
-Instance.new("UICorner", playerListFrame).CornerRadius = UDim.new(0, 6)
-Instance.new("UIListLayout", playerListFrame).Padding = UDim.new(0, 2)
-
-local targetBtn = makeButton("Seleccionar Jugador ▼", function()
-    playerListFrame.Visible = not playerListFrame.Visible
-    if playerListFrame.Visible then
-        for _, child in ipairs(playerListFrame:GetChildren()) do
-            if child:IsA("TextButton") then child:Destroy() end
-        end
-        local count = 0
-        for _, plr in ipairs(Players:GetPlayers()) do
-            if plr ~= LP then
-                count += 1
-                local b = Instance.new("TextButton")
-                b.Size = UDim2.new(1, -8, 0, 30)
-                b.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
-                b.Text = plr.Name
-                b.TextColor3 = Color3.new(1,1,1)
-                b.Font = Enum.Font.Gotham
-                b.TextSize = 12
-                b.Parent = playerListFrame
-                Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
-                b.MouseButton1Click:Connect(function()
-                    state.targetPlayer = plr
-                    targetBtn.Text = "Objetivo: " .. plr.Name
-                    playerListFrame.Visible = false
-                end)
-            end
-        end
-        playerListFrame.Size = UDim2.new(1, -5, 0, count * 32 + 8)
-    end
-end, Color3.fromRGB(50, 50, 60))
-
--- Botón de Lag Físico
-local lagBtn = makeButton("¡LAGGEAR JUGADOR! (Cerca)", function()
-    if not state.targetPlayer or not state.targetPlayer.Character then
-        warn("[NDS] Selecciona un jugador primero.")
-        return
-    end
-    state.lagging = not state.lagging
-    if state.lagging then
-        lagBtn.Text = "DETENER LAG"
-        lagBtn.BackgroundColor3 = Color3.fromRGB(180, 60, 60)
-        startPhysicsLag(state.targetPlayer)
-    else
-        lagBtn.Text = "¡LAGGEAR JUGADOR! (Cerca)"
-        lagBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 80)
-    end
-end, Color3.fromRGB(60, 60, 80))
-
--- Módulos Base
 makeToggle("God Mode (Auto-Heal)", "godMode")
 makeToggle("Volar (Fly)", "fly")
 makeToggle("Modo Gigante (5x)", "isGiant", function(on)
     local char = LP.Character
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if hum then
+    if char then
         local size = on and 5 or 1
         for _, v in pairs(char:GetDescendants()) do
-            if v:IsA("BasePart") then
-                -- Escalar el tamaño de las partes
-                v.Size = v.Size * size
-            end
+            if v:IsA("BasePart") then v.Size = v.Size * size end
         end
     end
 end)
+makeToggle("Telekinesis (Poder Mental)", "telekinesis")
+
+-- Instrucciones
+local infoLbl = Instance.new("TextLabel")
+infoLbl.Size = UDim2.new(1, -5, 0, 40)
+infoLbl.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+infoLbl.Text = "Para usar Telekinesis: Actívalo,\napunta al objeto y MANTÉN PRESIONADO."
+infoLbl.TextColor3 = Color3.fromRGB(200, 200, 200)
+infoLbl.Font = Enum.Font.Gotham
+infoLbl.TextSize = 11
+infoLbl.Parent = scroll
+Instance.new("UICorner", infoLbl).CornerRadius = UDim.new(0, 6)
 
 -- Arrastrar ventana
 local dragging, dragStart, startPos
@@ -209,46 +148,88 @@ track(UIS.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
 end))
 
--- ========== 2. LÓGICA: LAG FÍSICO REAL ==========
-function startPhysicsLag(targetPlayer)
-    task.spawn(function()
-        while state.lagging do
-            local char = LP.Character
-            local hrp = char and char:FindFirstChild("HumanoidRootPart")
-            local tChar = targetPlayer.Character
-            local tHrp = tChar and tChar:FindFirstChild("HumanoidRootPart")
+-- ========== 2. LÓGICA: TELEKINESIS ==========
+local holding = false
+local maxDistance = 150
 
-            if not hrp or not tHrp or not state.targetPlayer then
-                state.lagging = false
-                lagBtn.Text = "¡LAGGEAR JUGADOR! (Cerca)"
-                lagBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 80)
-                break
-            end
+local function grabObject()
+    if not state.telekinesis then return end
+    local cam = workspace.CurrentCamera
+    local rayOrigin = cam.CFrame.Position
+    local rayDirection = cam.CFrame.LookVector * maxDistance
+    
+    local raycastParams = RaycastParams.new()
+    raycastParams.FilterType = Enum.RaycastFilterType.Exclude
+    raycastParams.FilterDescendantsInstances = { LP.Character }
+    
+    local result = workspace:Raycast(rayOrigin, rayDirection, raycastParams)
+    if result and result.Instance then
+        local target = result.Instance
+        -- Aseguramos que sea una parte física (no un accesorio)
+        if target:IsA("BasePart") and target.Name ~= "HumanoidRootPart" then
+            state.selectedPart = target
+            
+            -- TRUCO REAL: Si intentamos mover algo anclado, el servidor lo revierte.
+            -- Hacemos que el cliente crea que no está anclado (A veces replica en juegos viejos)
+            target.Anchored = false 
+            
+            -- Creamos las fuerzas de alineación
+            state.alignPos = Instance.new("AlignPosition")
+            state.alignPos.Mode = Enum.PositionAlignmentMode.OneAttachment
+            state.alignPos.Attachment0 = target:FindFirstChildOfClass("Attachment") or Instance.new("Attachment", target)
+            state.alignPos.MaxForce = math.huge
+            state.alignPos.MaxVelocity = 100
+            state.alignPos.Responsiveness = 50
+            state.alignPos.Parent = target
 
-            -- Verificar distancia (Radio de replicación)
-            local dist = (hrp.Position - tHrp.Position).Magnitude
-            if dist > 50 then
-                -- Si estamos muy lejos, hacer un teleport rápido hacia él para que el servidor nos replique
-                hrp.CFrame = tHrp.CFrame * CFrame.new(0, 0, 5)
-            else
-                -- Oscilación caótica alrededor del enemigo (El truco de Venice)
-                local offset = Vector3.new(
-                    math.random(-5, 5),
-                    math.random(-2, 5),
-                    math.random(-5, 5)
-                )
-                local newPos = tHrp.Position + offset
-                
-                -- Forzar velocidad 0 y teletransportar
-                hrp.AssemblyLinearVelocity = Vector3.zero
-                hrp.CFrame = CFrame.new(newPos, tHrp.Position)
-            end
+            state.alignOri = Instance.new("AlignOrientation")
+            state.alignOri.Mode = Enum.OrientationAlignmentMode.OneAttachment
+            state.alignOri.Attachment0 = state.alignPos.Attachment0
+            state.alignOri.MaxTorque = math.huge
+            state.alignOri.MaxAngularVelocity = 50
+            state.alignOri.Responsiveness = 50
+            state.alignOri.Parent = target
 
-            -- 30 Hz (Aproximadamente, usando el frame rate)
-            RunService.Heartbeat:Wait()
+            holding = true
+            print("[NDS] Agarraste: " .. target.Name)
         end
-    end)
+    end
 end
+
+local function releaseObject()
+    if state.alignPos then state.alignPos:Destroy(); state.alignPos = nil end
+    if state.alignOri then state.alignOri:Destroy(); state.alignOri = nil end
+    state.selectedPart = nil
+    holding = false
+end
+
+-- Bucle de actualización de posición
+track(RunService.RenderStepped:Connect(function()
+    if holding and state.selectedPart and state.alignPos then
+        local cam = workspace.CurrentCamera
+        -- El objeto va a donde apunta la cámara, un poco más adelante
+        local targetPos = cam.CFrame.Position + (cam.CFrame.LookVector * 30)
+        state.alignPos.Position = targetPos
+    end
+end))
+
+-- Inputs para agarrar y soltar
+track(UIS.InputBegan:Connect(function(input, gpe)
+    if gpe then return end
+    if state.telekinesis and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+        -- Evitar agarrar si tocamos el menú
+        local guiObjects = LP.PlayerGui:GetGuiObjectsAtPosition(input.Position.X, input.Position.Y)
+        if #guiObjects == 0 then
+            grabObject()
+        end
+    end
+end))
+
+track(UIS.InputEnded:Connect(function(input, gpe)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        releaseObject()
+    end
+end))
 
 -- ========== 3. LÓGICA: GOD MODE Y FLY ==========
 track(RunService.Heartbeat:Connect(function()
@@ -295,10 +276,11 @@ end))
 
 -- ========== 4. CLEANUP ==========
 _genv.NDSCleanup = function()
-    state.godMode = false; state.fly = false; state.lagging = false
+    state.godMode = false; state.fly = false
+    releaseObject()
     if flyVelocity then pcall(function() flyVelocity:Destroy() end) end
     for _, c in ipairs(state.connections) do pcall(function() c:Disconnect() end) end
     pcall(function() gui:Destroy() end)
 end
 
-print("[NDS] Hub v1.3 Cargado. Selecciona un jugador y activa el Lag Físico estando cerca.")
+print("[NDS] Hub v1.4 Cargado. Telekinesis listo. Recuerda: objetos anclados no vuelan.")
