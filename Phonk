@@ -1,5 +1,5 @@
 --[[
-    KESTREL PRO | MVS FLAWLESS V6 (DEEP SCANNER & MOVEMENT)
+    KESTREL PRO | MVS FLAWLESS V9 (SILENT AIM & TEAM FILTER)
     Executor: Delta (Android / Tablet)
     Creado por: chavixq on tiktok
 ]]
@@ -9,12 +9,9 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ReplicatedFirst = game:GetService("ReplicatedFirst")
 
 local player = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
-
 local parentGui = (gethui and gethui()) or game:GetService("CoreGui")
 
 local PINK = Color3.fromRGB(235, 25, 105)
@@ -25,26 +22,42 @@ local WHITE = Color3.fromRGB(240, 240, 248)
 local MUTED = Color3.fromRGB(145, 148, 165)
 
 local Config = {
-    Visual = { Enabled = true, Box = true, Line = true, Skeleton = true, Distance = true },
-    Aimbot = { Enabled = false, FOV = 120, Smoothness = 0.15, Target = "Head" },
-    Network = { Freeze = false, Ghost = false },
-    Brutal = { AimKill = false, KnifeKill = false, TeleportKill = false, Fly = false, FlySpeed = 60, SpeedHack = 16, JumpHack = 50 }
+    Visual = { Enabled = true, Box = true, Distance = true, TeamCheck = true },
+    Aimbot = { Enabled = false, FOV = 200, Smoothness = 0.15, Target = "Head" },
+    Brutal = { AimKill = false, KnifeKill = false, Wallbang = false, Fly = false, FlySpeed = 60, SpeedHack = 16, JumpHack = 50 }
 }
 
 local ActiveDrawings = {}
-local GhostPos = nil
 local LastKillTime = 0
 local FlyVel = nil
 local UI_Indicators = {}
 
-local function create(class, props, parent)
-    local obj = Instance.new(class)
-    for key, value in pairs(props or {}) do obj[key] = value end
-    obj.Parent = parent
-    return obj
+-- Funciones de Equipo
+local function GetTeamColor(plr)
+    local char = plr.Character
+    if not char then return nil end
+    for _, v in pairs(char:GetChildren()) do
+        if v:IsA("Shirt") or v:IsA("Pants") then
+            -- En este juego, el color de la ropa suele indicar el equipo
+            if v.Color3 == Color3.fromRGB(0, 0, 0) then return "Asesino" end
+            if v.Color3 == Color3.fromRGB(0, 0, 255) then return "Policia" end
+        end
+    end
+    -- Alternativa: buscar un IntValue/StringValue en el personaje
+    local teamVal = char:FindFirstChild("Team") or char:FindFirstChild("Role")
+    if teamVal then return teamVal.Value end
+    return nil
 end
 
-local function corner(obj, radius) create("UICorner", { CornerRadius = UDim.new(0, radius) }, obj) end
+local function IsEnemy(plr)
+    if not Config.Visual.TeamCheck then return true end
+    local myTeam = GetTeamColor(player)
+    local enemyTeam = GetTeamColor(plr)
+    if myTeam and enemyTeam then
+        return myTeam ~= enemyTeam
+    end
+    return true -- Si no detecta equipo, asume que es enemigo
+end
 
 local function IsAlive(plr)
     local char = plr.Character
@@ -55,15 +68,7 @@ end
 local function GetTool()
     local char = player.Character
     if not char then return nil end
-    local tool = char:FindFirstChildOfClass("Tool")
-    if tool and (tool.Name == "CupidKarambit" or tool.Name == "BlingUzi") then return tool end
-    local bp = player:FindFirstChild("Backpack")
-    if bp then
-        for _, v in ipairs(bp:GetChildren()) do
-            if v:IsA("Tool") and (v.Name == "CupidKarambit" or v.Name == "BlingUzi") then return v end
-        end
-    end
-    return tool
+    return char:FindFirstChildOfClass("Tool")
 end
 
 local function ClearESP(plrName)
@@ -82,16 +87,12 @@ end
 
 Players.PlayerRemoving:Connect(function(plr) ClearESP(plr.Name) end)
 
+-- UI
 local old = parentGui:FindFirstChild("KestrelPro")
 if old then old:Destroy() end
 
 local gui = create("ScreenGui", { Name = "KestrelPro", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 999 }, parentGui)
-
-local window = create("Frame", {
-    Name = "MainWindow", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-    Size = UDim2.fromOffset(700, 450), BackgroundColor3 = DARK, BorderSizePixel = 0, ClipsDescendants = true,
-    Active = false 
-}, gui)
+local window = create("Frame", { Name = "MainWindow", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(700, 450), BackgroundColor3 = DARK, BorderSizePixel = 0, ClipsDescendants = true, Active = false }, gui)
 corner(window, 12)
 
 local scale = create("UIScale", { Scale = 1 }, window)
@@ -105,10 +106,7 @@ Camera:GetPropertyChangedSignal("ViewportSize"):Connect(fitScreen)
 
 local header = create("Frame", { Size = UDim2.new(1, 0, 0, 48), BackgroundColor3 = Color3.fromRGB(190, 12, 75) }, window)
 create("UIGradient", { Color = ColorSequence.new(Color3.fromRGB(245, 30, 115), Color3.fromRGB(135, 15, 75)) }, header)
-create("TextLabel", {
-    Position = UDim2.fromOffset(17, 0), Size = UDim2.new(0.7, 0, 1, 0), BackgroundTransparency = 1,
-    Text = "KESTREL PRO  /  V6 MOVEMENT+SCANNER", TextColor3 = WHITE, Font = Enum.Font.GothamBold, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left
-}, header)
+create("TextLabel", { Position = UDim2.fromOffset(17, 0), Size = UDim2.new(0.7, 0, 1, 0), BackgroundTransparency = 1, Text = "KESTREL PRO  /  V9 SILENT", TextColor3 = WHITE, Font = Enum.Font.GothamBold, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left }, header)
 
 local dragging, dragStart, startPosition
 header.InputBegan:Connect(function(input)
@@ -131,37 +129,24 @@ corner(sidebar, 8)
 local content = create("Frame", { Position = UDim2.fromOffset(165, 58), Size = UDim2.new(1, -175, 1, -68), BackgroundColor3 = PANEL }, window)
 corner(content, 8)
 
-local tabs = { "Visual", "Aimbot", "Network", "Brutal", "Scanner" }
+local tabs = { "Visual", "Aimbot", "Brutal" }
 local pages, tabButtons, currentTab = {}, {}, nil
 
 local function selectTab(name)
     currentTab = name
     for tabName, page in pairs(pages) do page.Visible = (tabName == name) end
     for tabName, btn in pairs(tabButtons) do
-        TweenService:Create(btn, TweenInfo.new(0.15), {
-            BackgroundColor3 = (tabName == name) and PINK or ELEMENT,
-            TextColor3 = (tabName == name) and WHITE or MUTED
-        }):Play()
+        TweenService:Create(btn, TweenInfo.new(0.15), { BackgroundColor3 = (tabName == name) and PINK or ELEMENT, TextColor3 = (tabName == name) and WHITE or MUTED }):Play()
     end
 end
 
 for i, name in ipairs(tabs) do
-    local page = create("ScrollingFrame", {
-        Name = name, Position = UDim2.fromOffset(12, 12), Size = UDim2.new(1, -24, 1, -24),
-        BackgroundTransparency = 1, Visible = false, ScrollBarThickness = 0, 
-        Active = false, 
-        AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0,0,0,0)
-    }, content)
+    local page = create("ScrollingFrame", { Name = name, Position = UDim2.fromOffset(12, 12), Size = UDim2.new(1, -24, 1, -24), BackgroundTransparency = 1, Visible = false, ScrollBarThickness = 0, Active = false, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0,0,0,0) }, content)
     create("UIListLayout", { Padding = UDim.new(0, 6) }, page)
     pages[name] = page
-
     create("TextLabel", { Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, Text = string.upper(name) .. "  /  OPTIONS", TextColor3 = WHITE, Font = Enum.Font.GothamBold, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left }, page)
     create("Frame", { Size = UDim2.new(1, 0, 0, 2), BackgroundColor3 = PINK }, page)
-
-    local btn = create("TextButton", {
-        Position = UDim2.fromOffset(9, 42 + (i - 1) * 42), Size = UDim2.fromOffset(127, 35),
-        BackgroundColor3 = ELEMENT, Text = name, TextColor3 = MUTED, Font = Enum.Font.GothamBold, TextSize = 13, AutoButtonColor = false
-    }, sidebar)
+    local btn = create("TextButton", { Position = UDim2.fromOffset(9, 42 + (i - 1) * 42), Size = UDim2.fromOffset(127, 35), BackgroundColor3 = ELEMENT, Text = name, TextColor3 = MUTED, Font = Enum.Font.GothamBold, TextSize = 13, AutoButtonColor = false }, sidebar)
     corner(btn, 6)
     tabButtons[name] = btn
     btn.Activated:Connect(function() selectTab(name) end)
@@ -181,12 +166,10 @@ local function createToggle(page, name, configTable, configKey)
     end)
 end
 
--- HELPER: CREAR BOTÓN CÍCLICO (Para Speed y Jump)
 local function createCycler(page, name, configTable, configKey, values, suffix)
     local btn = create("TextButton", { Size = UDim2.new(1, 0, 0, 35), BackgroundColor3 = ELEMENT, AutoButtonColor = false }, page)
     corner(btn, 6)
     local lbl = create("TextLabel", { Position = UDim2.fromOffset(10, 0), Size = UDim2.new(0.8, 0, 1, 0), BackgroundTransparency = 1, Text = name .. ": " .. tostring(configTable[configKey]) .. suffix, TextColor3 = WHITE, Font = Enum.Font.Gotham, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left }, btn)
-    
     btn.MouseButton1Click:Connect(function()
         local currentIdx = 1
         for i, v in ipairs(values) do if v == configTable[configKey] then currentIdx = i break end end
@@ -199,151 +182,75 @@ end
 createToggle(pages["Visual"], "ESP Master", Config.Visual, "Enabled")
 createToggle(pages["Visual"], "ESP Box", Config.Visual, "Box")
 createToggle(pages["Visual"], "ESP Distance", Config.Visual, "Distance")
+createToggle(pages["Visual"], "Team Check (Ignorar Aliados)", Config.Visual, "TeamCheck")
 createToggle(pages["Aimbot"], "Aimbot Suave (Soft)", Config.Aimbot, "Enabled")
-createToggle(pages["Network"], "FREEZE (Anclar Enemigos)", Config.Network, "Freeze")
-createToggle(pages["Network"], "GHOST (Invisible Bajo Tierra)", Config.Network, "Ghost")
-createToggle(pages["Brutal"], "AIM KILL (Seguro)", Config.Brutal, "AimKill")
-createToggle(pages["Brutal"], "KNIFE KILL (Cuchillo)", Config.Brutal, "KnifeKill")
+createToggle(pages["Brutal"], "SILENT AIM KILL", Config.Brutal, "AimKill")
+createToggle(pages["Brutal"], "SILENT KNIFE KILL", Config.Brutal, "KnifeKill")
+createToggle(pages["Brutal"], "WALLBANG (Atraviesa Paredes)", Config.Brutal, "Wallbang")
 createToggle(pages["Brutal"], "FLY (Volar)", Config.Brutal, "Fly")
-
--- NUEVOS BOTONES DE MOVIMIENTO
 createCycler(pages["Brutal"], "Velocidad", Config.Brutal, "SpeedHack", {16, 50, 100, 150}, " (WalkSpeed)")
 createCycler(pages["Brutal"], "Salto", Config.Brutal, "JumpHack", {50, 100, 200, 300}, " (JumpPower)")
 
--- ==================== PESTAÑA SCANNER (DEEP SCAN) ====================
-local scanBtn = create("TextButton", { Size = UDim2.new(1, 0, 0, 40), BackgroundColor3 = PINK, Text = "ESCANEAR JUEGO COMPLETO", TextColor3 = WHITE, Font = Enum.Font.GothamBold, TextSize = 13 }, pages["Scanner"])
-corner(scanBtn, 6)
-
-local scanFrame = create("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(450, 350), BackgroundColor3 = DARK, Visible = false, ZIndex = 10 }, gui)
-corner(scanFrame, 10)
-create("TextLabel", { Size = UDim2.new(1, 0, 0, 30), BackgroundColor3 = Color3.fromRGB(190, 12, 75), Text = "ESCÁNER PROFUNDO (V6)", TextColor3 = WHITE, Font = Enum.Font.GothamBold, ZIndex = 11 }, scanFrame)
-local scanTextBox = create("TextBox", { Position = UDim2.fromOffset(10, 40), Size = UDim2.new(1, -20, 1, -90), BackgroundColor3 = ELEMENT, TextColor3 = WHITE, Font = Enum.Font.Code, TextSize = 11, TextWrapped = true, MultiLine = true, ClearTextOnFocus = false, ZIndex = 11 }, scanFrame)
-corner(scanTextBox, 6)
-local scanCopyBtn = create("TextButton", { Position = UDim2.new(0, 10, 1, -40), Size = UDim2.new(1, -20, 0, 30), BackgroundColor3 = PINK, Text = "COPIAR", TextColor3 = WHITE, Font = Enum.Font.GothamBold, ZIndex = 11 }, scanFrame)
-corner(scanCopyBtn, 6)
-local scanClose = create("TextButton", { Position = UDim2.new(1, -30, 0, 2), Size = UDim2.fromOffset(25, 25), BackgroundColor3 = Color3.fromRGB(150, 20, 65), Text = "X", TextColor3 = WHITE, Font = Enum.Font.GothamBold, ZIndex = 11 }, scanFrame)
-
-scanClose.MouseButton1Click:Connect(function() scanFrame.Visible = false end)
-scanCopyBtn.MouseButton1Click:Connect(function()
-    if setclipboard then setclipboard(scanTextBox.Text); scanCopyBtn.Text = "¡COPIADO!"; task.wait(1.5); scanCopyBtn.Text = "COPIAR" end
-end)
-
--- LÓGICA DE ESCANEO RECURSIVO MEJORADA
-scanBtn.MouseButton1Click:Connect(function()
-    scanTextBox.Text = "Escaneando animaciones, sonidos y remotes...\nEspera un momento..."
-    task.wait(0.1)
-    
-    local txt = "=== ESCANEO PROFUNDO V6 [MVS] ===\n"
-    
-    local function scanObj(obj, indent)
-        for _, v in ipairs(obj:GetChildren()) do
-            -- Filtramos lo que nos interesa
-            local isRelevant = v:IsA("RemoteEvent") or v:IsA("RemoteFunction") or v:IsA("ModuleScript") 
-                             or v:IsA("Tool") or v:IsA("Script") or v:IsA("LocalScript")
-                             or v:IsA("Animation") or v:IsA("Sound") or v:IsA("Motor6D") 
-                             or v:IsA("MeshPart") or v:IsA("VehicleSeat")
-            
-            if isRelevant then
-                -- Para animaciones y sonidos mostramos el ID
-                local extraInfo = ""
-                if v:IsA("Animation") then extraInfo = " | ID: " .. tostring(v.AnimationId)
-                elseif v:IsA("Sound") then extraInfo = " | ID: " .. tostring(v.SoundId)
-                end
-                
-                txt = txt .. indent .. "- " .. v.Name .. " [" .. v.ClassName .. "]" .. extraInfo .. "\n"
-            end
-            
-            -- Entrar más profundo (hasta 4 niveles)
-            if #v:GetChildren() > 0 and string.len(indent) < 16 then
-                scanObj(v, indent .. "  ")
-            end
-        end
-    end
-
-    txt = txt .. "--- REPLICATEDSTORAGE ---\n"
-    scanObj(ReplicatedStorage, "  ")
-    
-    txt = txt .. "\n--- WORKSPACE (Mapa/Vehiculos) ---\n"
-    scanObj(Workspace, "  ")
-    
-    txt = txt .. "\n--- TU PERSONAJE (Animaciones/Motor6D) ---\n"
-    if player.Character then scanObj(player.Character, "  ") end
-
-    scanTextBox.Text = txt
-    scanFrame.Visible = true
-end)
-
--- ==================== BOTONES ====================
 local minimizeBtn = create("TextButton", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -12, 1, -45), Size = UDim2.fromOffset(105, 25), BackgroundColor3 = Color3.fromRGB(60, 60, 80), Text = "MINIMIZAR", TextColor3 = WHITE, Font = Enum.Font.GothamBold, TextSize = 10 }, sidebar)
 corner(minimizeBtn, 6)
-
 local closeAllBtn = create("TextButton", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -12, 1, -10), Size = UDim2.fromOffset(105, 25), BackgroundColor3 = Color3.fromRGB(150, 20, 65), Text = "CERRAR TODO", TextColor3 = WHITE, Font = Enum.Font.GothamBold, TextSize = 10 }, sidebar)
 corner(closeAllBtn, 6)
-
 local reopen = create("TextButton", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0), Size = UDim2.fromOffset(48, 48), BackgroundColor3 = PINK, Text = "K", TextColor3 = WHITE, Font = Enum.Font.GothamBlack, TextSize = 23, Visible = false }, gui)
 corner(reopen, 14)
 
 minimizeBtn.Activated:Connect(function() window.Visible = false; reopen.Visible = true end)
 reopen.Activated:Connect(function() window.Visible = true; reopen.Visible = false end)
-
 closeAllBtn.Activated:Connect(function()
-    for _, data in ipairs(UI_Indicators) do
-        data.configTable[data.configKey] = false; data.ind.Text = "OFF"; data.ind.BackgroundColor3 = MUTED
-    end
+    for _, data in ipairs(UI_Indicators) do data.configTable[data.configKey] = false; data.ind.Text = "OFF"; data.ind.BackgroundColor3 = MUTED end
     if player.Character then
-        local root = player.Character:FindFirstChild("HumanoidRootPart")
         local hum = player.Character:FindFirstChildOfClass("Humanoid")
         if FlyVel then FlyVel:Destroy(); FlyVel = nil end
         if hum then hum.PlatformStand = false; hum.WalkSpeed = 16; hum.JumpPower = 50 end
-        if GhostPos and root then root.CFrame = CFrame.new(GhostPos.X, GhostPos.Y, GhostPos.Z); GhostPos = nil end
-        for _, p in pairs(player.Character:GetChildren()) do if p:IsA("BasePart") then p.LocalTransparencyModifier = 0; p.CanCollide = true end end
     end
-    for _, plr in pairs(Players:GetPlayers()) do
-        if plr ~= player and plr.Character then
-            local enemyRoot = plr.Character:FindFirstChild("HumanoidRootPart")
-            if enemyRoot then enemyRoot.Anchored = false end
-        end
-    end
-    ClearESP()
-    gui:Destroy()
+    ClearESP(); gui:Destroy()
 end)
-
 selectTab("Visual")
 
 -- ==================== LÓGICA DE HACKS ====================
 local function updateESP()
     if not Config.Visual.Enabled then ClearESP() return end
     for _, plr in pairs(Players:GetPlayers()) do
-        if plr ~= player and IsAlive(plr) then
+        if plr ~= player and IsAlive(plr) and IsEnemy(plr) then
             local char = plr.Character
             local head = char:FindFirstChild("Head")
             local root = char:FindFirstChild("HumanoidRootPart")
             if head and root then
                 local headPos, onScreen = Camera:WorldToViewportPoint(head.Position)
                 local rootPos = Camera:WorldToViewportPoint(root.Position)
-                if onScreen then
-                    local height = math.abs(headPos.Y - rootPos.Y)
+                local distToPlayer = (Camera.CFrame.Position - root.Position).Magnitude
+                
+                -- FIX: Caja 2.5x mas grande y filtro de 500m
+                if onScreen and distToPlayer < 500 then
+                    local height = math.abs(headPos.Y - rootPos.Y) * 2.5
                     local width = height / 2
+                    
                     if Config.Visual.Box then
                         if not ActiveDrawings[plr.Name.."_box"] then
-                            local box = Drawing.new("Square"); box.Thickness = 1; box.Color = PINK; box.Filled = false; ActiveDrawings[plr.Name.."_box"] = box
+                            local box = Drawing.new("Square"); box.Thickness = 2; box.Color = PINK; box.Filled = false; ActiveDrawings[plr.Name.."_box"] = box
                         end
                         local box = ActiveDrawings[plr.Name.."_box"]
                         box.Size = Vector2.new(width, height); box.Position = Vector2.new(headPos.X - width/2, headPos.Y); box.Visible = true
                     end
+                    
                     if Config.Visual.Distance then
                         if not ActiveDrawings[plr.Name.."_dist"] then
-                            local dist = Drawing.new("Text"); dist.Size = 14; dist.Center = true; dist.Outline = true; dist.Color = WHITE; ActiveDrawings[plr.Name.."_dist"] = dist
+                            local d = Drawing.new("Text"); d.Size = 18; d.Center = true; d.Outline = true; d.Color = WHITE; ActiveDrawings[plr.Name.."_dist"] = d
                         end
-                        local dist = ActiveDrawings[plr.Name.."_dist"]
-                        dist.Text = math.floor((Camera.CFrame.Position - root.Position).Magnitude) .. "m"
-                        dist.Position = Vector2.new(headPos.X, headPos.Y - 20); dist.Visible = true
+                        local d = ActiveDrawings[plr.Name.."_dist"]
+                        d.Text = math.floor(distToPlayer) .. "m"; d.Position = Vector2.new(headPos.X, headPos.Y - 30); d.Visible = true
                     end
                 else
                     if ActiveDrawings[plr.Name.."_box"] then ActiveDrawings[plr.Name.."_box"].Visible = false end
                     if ActiveDrawings[plr.Name.."_dist"] then ActiveDrawings[plr.Name.."_dist"].Visible = false end
                 end
             end
+        else
+            ClearESP(plr.Name)
         end
     end
 end
@@ -352,7 +259,7 @@ local function getClosestTarget()
     local closest, shortest = nil, math.huge
     local screenCenter = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
     for _, plr in pairs(Players:GetPlayers()) do
-        if plr ~= player and IsAlive(plr) then
+        if plr ~= player and IsAlive(plr) and IsEnemy(plr) then
             local targetPart = plr.Character:FindFirstChild(Config.Aimbot.Target) or plr.Character:FindFirstChild("Head")
             if targetPart then
                 local pos, onScreen = Camera:WorldToViewportPoint(targetPart.Position)
@@ -388,61 +295,71 @@ RunService.RenderStepped:Connect(function()
     updateESP()
     local targetChar = getClosestTarget()
     
-    -- Aplicar Speed y Jump
     local char = player.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if hum then
-        if not Config.Brutal.Fly then
-            hum.WalkSpeed = Config.Brutal.SpeedHack
-            hum.JumpPower = Config.Brutal.JumpHack
-        end
+    if hum and not Config.Brutal.Fly then
+        hum.WalkSpeed = Config.Brutal.SpeedHack
+        hum.JumpPower = Config.Brutal.JumpHack
     end
 
+    -- AIMBOT SUAVE
     if Config.Aimbot.Enabled and targetChar then
         local tp = targetChar:FindFirstChild(Config.Aimbot.Target) or targetChar:FindFirstChild("Head")
-        if tp then Camera.CFrame = Camera.CFrame:Lerp(CFrame.new(Camera.CFrame.Position, tp.Position), Config.Aimbot.Smoothness) end
+        if tp then 
+            Camera.CFrame = Camera.CFrame:Lerp(CFrame.new(Camera.CFrame.Position, tp.Position), Config.Aimbot.Smoothness)
+        end
     end
     
-    if (Config.Brutal.AimKill or Config.Brutal.KnifeKill) and targetChar and (os.clock() - LastKillTime > 0.2) then
-        local targetPart = targetChar:FindFirstChild("Head")
-        local myHead = player.Character and player.Character:FindFirstChild("Head")
-        if targetPart and myHead then
-            local rayParams = RaycastParams.new(); rayParams.FilterDescendantsInstances = {player.Character, Camera}; rayParams.FilterType = Enum.RaycastFilterType.Exclude
-            local ray = Workspace:Raycast(myHead.Position, targetPart.Position - myHead.Position, rayParams)
-            if not ray or ray.Instance:IsDescendantOf(targetChar) then
-                local currentTool = GetTool()
-                if currentTool then
-                    if Config.Brutal.AimKill then
-                        if mouse1press and mouse1release then mouse1press(); task.wait(0.05); mouse1release()
-                        elseif mouse1click then mouse1click()
-                        elseif VirtualUser then VirtualUser:CaptureController(); VirtualUser:ClickButton1(Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)) end
-                        LastKillTime = os.clock()
-                    elseif Config.Brutal.KnifeKill and currentTool.Name == "CupidKarambit" then currentTool:Activate(); LastKillTime = os.clock() end
+    -- SILENT AIM / AIM KILL
+    if (Config.Brutal.AimKill or Config.Brutal.KnifeKill) and targetChar and (os.clock() - LastKillTime > 0.25) then
+        local targetPart = targetChar:FindFirstChild(Config.Aimbot.Target) or targetChar:FindFirstChild("Head")
+        local tool = GetTool()
+        
+        if targetPart and tool then
+            -- Verificamos si es cuchillo o pistola
+            local isKnife = (tool.Name == "CupidKarambit" or tool.Name == "BasicSai" or tool.Name == "FlySwatter" or tool.Name == "Spiritshard")
+            local isGun = (tool.Name == "BlingUzi" or tool.Name == "StockingStuffer" or tool.Name == "SafariSniper")
+            
+            -- WALLBANG CHECK (Si no esta activo, verifica paredes)
+            local canShoot = true
+            if not Config.Brutal.Wallbang then
+                local rayParams = RaycastParams.new()
+                rayParams.FilterDescendantsInstances = {player.Character, Camera}
+                rayParams.FilterType = Enum.RaycastFilterType.Exclude
+                local ray = Workspace:Raycast(Camera.CFrame.Position, targetPart.Position - Camera.CFrame.Position, rayParams)
+                if ray and not ray.Instance:IsDescendantOf(targetChar) then
+                    canShoot = false -- Hay una pared en medio
+                end
+            end
+            
+            if canShoot then
+                if Config.Brutal.AimKill and isGun then
+                    -- SILENT AIM: Guardamos el CFrame actual, apuntamos, disparamos, restauramos
+                    local oldCFrame = Camera.CFrame
+                    Camera.CFrame = CFrame.new(oldCFrame.Position, targetPart.Position) -- Mover camara al enemigo invisiblemente
+                    
+                    -- Disparar
+                    tool:Activate() 
+                    
+                    Camera.CFrame = oldCFrame -- Restaurar camara al instante
+                    LastKillTime = os.clock()
+                    
+                elseif Config.Brutal.KnifeKill and isKnife then
+                    -- KNIFE KILL: Teletransporte micro (solo si estas cerca) y cortar
+                    local myRoot = char:FindFirstChild("HumanoidRootPart")
+                    local enemyRoot = targetChar:FindFirstChild("HumanoidRootPart")
+                    
+                    if myRoot and enemyRoot then
+                        if (myRoot.Position - enemyRoot.Position).Magnitude < 20 then -- Solo si estas a 20 studs
+                            myRoot.CFrame = enemyRoot.CFrame * CFrame.new(0, 0, 2) -- Te pegas al enemigo
+                            tool:Activate()
+                            LastKillTime = os.clock()
+                        end
+                    end
                 end
             end
         end
     end
     
     updateFly()
-    
-    for _, plr in pairs(Players:GetPlayers()) do
-        if plr ~= player and IsAlive(plr) then
-            local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
-            if root then root.Anchored = Config.Network.Freeze end
-        end
-    end
-    
-    if player.Character then
-        local myRoot = player.Character:FindFirstChild("HumanoidRootPart")
-        if myRoot then
-            if Config.Network.Ghost then
-                if not GhostPos then GhostPos = myRoot.Position end
-                myRoot.CFrame = CFrame.new(myRoot.Position.X, -100, myRoot.Position.Z)
-                for _, p in pairs(player.Character:GetChildren()) do if p:IsA("BasePart") then p.LocalTransparencyModifier = 1; p.CanCollide = false end end
-            elseif GhostPos then
-                myRoot.CFrame = CFrame.new(GhostPos.X, GhostPos.Y, GhostPos.Z); GhostPos = nil
-                for _, p in pairs(player.Character:GetChildren()) do if p:IsA("BasePart") then p.LocalTransparencyModifier = 0; p.CanCollide = true end end
-            end
-        end
-    end
 end)
