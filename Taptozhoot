@@ -1,5 +1,5 @@
 --[[
-    KESTREL PRO | MVS FLAWLESS V9.1 (SILENT AIM & TEAM FIX)
+    KESTREL PRO | MVS FLAWLESS V12 (TAP-TO-SHOOT KILLER)
     Executor: Delta (Android / Tablet)
     Creado por: chavixq on tiktok
 ]]
@@ -9,6 +9,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
+local VirtualUser = game:GetService("VirtualUser")
 
 local player = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
@@ -24,7 +25,7 @@ local MUTED = Color3.fromRGB(145, 148, 165)
 local Config = {
     Visual = { Enabled = true, Box = true, Distance = true, TeamCheck = true },
     Aimbot = { Enabled = false, FOV = 200, Smoothness = 0.15, Target = "Head" },
-    Brutal = { AimKill = false, KnifeKill = false, Wallbang = false, Fly = false, FlySpeed = 60, SpeedHack = 16, JumpHack = 50 }
+    Brutal = { AimKill = false, KnifeKill = false, Wallbang = false, Fly = false, FlySpeed = 60 }
 }
 
 local ActiveDrawings = {}
@@ -32,25 +33,31 @@ local LastKillTime = 0
 local FlyVel = nil
 local UI_Indicators = {}
 
-local function IsAlive(plr)
-    local char = plr.Character
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    return hum and hum.Health > 0
-end
-
--- FIX: Detección de equipo nativa de Roblox (Sin errores)
 local function IsEnemy(plr)
     if not Config.Visual.TeamCheck then return true end
-    if plr.Team and player.Team then
-        return plr.Team ~= player.Team
-    end
-    return true 
+    local success, result = pcall(function()
+        if plr.Team and player.Team then return plr.Team ~= player.Team end
+        return true
+    end)
+    return success and result or true
+end
+
+local function IsAlive(plr)
+    local success, result = pcall(function()
+        local char = plr.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        return hum and hum.Health > 0
+    end)
+    return success and result
 end
 
 local function GetTool()
-    local char = player.Character
-    if not char then return nil end
-    return char:FindFirstChildOfClass("Tool")
+    local success, result = pcall(function()
+        local char = player.Character
+        if not char then return nil end
+        return char:FindFirstChildOfClass("Tool")
+    end)
+    return success and result
 end
 
 local function ClearESP(plrName)
@@ -103,7 +110,7 @@ Camera:GetPropertyChangedSignal("ViewportSize"):Connect(fitScreen)
 
 local header = create("Frame", { Size = UDim2.new(1, 0, 0, 48), BackgroundColor3 = Color3.fromRGB(190, 12, 75) }, window)
 create("UIGradient", { Color = ColorSequence.new(Color3.fromRGB(245, 30, 115), Color3.fromRGB(135, 15, 75)) }, header)
-create("TextLabel", { Position = UDim2.fromOffset(17, 0), Size = UDim2.new(0.7, 0, 1, 0), BackgroundTransparency = 1, Text = "KESTREL PRO  /  V9.1 SILENT", TextColor3 = WHITE, Font = Enum.Font.GothamBold, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left }, header)
+create("TextLabel", { Position = UDim2.fromOffset(17, 0), Size = UDim2.new(0.7, 0, 1, 0), BackgroundTransparency = 1, Text = "KESTREL PRO  /  V12 TAP-SHOOT", TextColor3 = WHITE, Font = Enum.Font.GothamBold, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left }, header)
 
 local dragging, dragStart, startPosition
 header.InputBegan:Connect(function(input)
@@ -163,30 +170,15 @@ local function createToggle(page, name, configTable, configKey)
     end)
 end
 
-local function createCycler(page, name, configTable, configKey, values, suffix)
-    local btn = create("TextButton", { Size = UDim2.new(1, 0, 0, 35), BackgroundColor3 = ELEMENT, AutoButtonColor = false }, page)
-    corner(btn, 6)
-    local lbl = create("TextLabel", { Position = UDim2.fromOffset(10, 0), Size = UDim2.new(0.8, 0, 1, 0), BackgroundTransparency = 1, Text = name .. ": " .. tostring(configTable[configKey]) .. suffix, TextColor3 = WHITE, Font = Enum.Font.Gotham, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left }, btn)
-    btn.MouseButton1Click:Connect(function()
-        local currentIdx = 1
-        for i, v in ipairs(values) do if v == configTable[configKey] then currentIdx = i break end end
-        currentIdx = (currentIdx % #values) + 1
-        configTable[configKey] = values[currentIdx]
-        lbl.Text = name .. ": " .. tostring(configTable[configKey]) .. suffix
-    end)
-end
-
 createToggle(pages["Visual"], "ESP Master", Config.Visual, "Enabled")
 createToggle(pages["Visual"], "ESP Box", Config.Visual, "Box")
 createToggle(pages["Visual"], "ESP Distance", Config.Visual, "Distance")
 createToggle(pages["Visual"], "Team Check (Ignorar Aliados)", Config.Visual, "TeamCheck")
-createToggle(pages["Aimbot"], "Aimbot Suave (Soft)", Config.Aimbot, "Enabled")
-createToggle(pages["Brutal"], "SILENT AIM KILL", Config.Brutal, "AimKill")
-createToggle(pages["Brutal"], "SILENT KNIFE KILL", Config.Brutal, "KnifeKill")
+createToggle(pages["Aimbot"], "Aimbot Visual (Solo Camara)", Config.Aimbot, "Enabled")
+createToggle(pages["Brutal"], "AIM KILL (Tap-Shoot)", Config.Brutal, "AimKill")
+createToggle(pages["Brutal"], "KNIFE KILL (Cuchillo)", Config.Brutal, "KnifeKill")
 createToggle(pages["Brutal"], "WALLBANG (Atraviesa Paredes)", Config.Brutal, "Wallbang")
 createToggle(pages["Brutal"], "FLY (Volar)", Config.Brutal, "Fly")
-createCycler(pages["Brutal"], "Velocidad", Config.Brutal, "SpeedHack", {16, 50, 100, 150}, " (WalkSpeed)")
-createCycler(pages["Brutal"], "Salto", Config.Brutal, "JumpHack", {50, 100, 200, 300}, " (JumpPower)")
 
 local minimizeBtn = create("TextButton", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -12, 1, -45), Size = UDim2.fromOffset(105, 25), BackgroundColor3 = Color3.fromRGB(60, 60, 80), Text = "MINIMIZAR", TextColor3 = WHITE, Font = Enum.Font.GothamBold, TextSize = 10 }, sidebar)
 corner(minimizeBtn, 6)
@@ -202,7 +194,7 @@ closeAllBtn.Activated:Connect(function()
     if player.Character then
         local hum = player.Character:FindFirstChildOfClass("Humanoid")
         if FlyVel then FlyVel:Destroy(); FlyVel = nil end
-        if hum then hum.PlatformStand = false; hum.WalkSpeed = 16; hum.JumpPower = 50 end
+        if hum then hum.PlatformStand = false end
     end
     ClearESP(); gui:Destroy()
 end)
@@ -214,8 +206,8 @@ local function updateESP()
     for _, plr in pairs(Players:GetPlayers()) do
         if plr ~= player and IsAlive(plr) and IsEnemy(plr) then
             local char = plr.Character
-            local head = char:FindFirstChild("Head")
-            local root = char:FindFirstChild("HumanoidRootPart")
+            local head = char and char:FindFirstChild("Head")
+            local root = char and char:FindFirstChild("HumanoidRootPart")
             if head and root then
                 local headPos, onScreen = Camera:WorldToViewportPoint(head.Position)
                 local rootPos = Camera:WorldToViewportPoint(root.Position)
@@ -291,13 +283,7 @@ RunService.RenderStepped:Connect(function()
     updateESP()
     local targetChar = getClosestTarget()
     
-    local char = player.Character
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if hum and not Config.Brutal.Fly then
-        hum.WalkSpeed = Config.Brutal.SpeedHack
-        hum.JumpPower = Config.Brutal.JumpHack
-    end
-
+    -- Aimbot Visual (Solo mueve la cámara para que veas al enemigo)
     if Config.Aimbot.Enabled and targetChar then
         local tp = targetChar:FindFirstChild(Config.Aimbot.Target) or targetChar:FindFirstChild("Head")
         if tp then 
@@ -305,7 +291,8 @@ RunService.RenderStepped:Connect(function()
         end
     end
     
-    if (Config.Brutal.AimKill or Config.Brutal.KnifeKill) and targetChar and (os.clock() - LastKillTime > 0.25) then
+    -- AIM KILL (Tap-to-Shoot en la Pantalla)
+    if (Config.Brutal.AimKill or Config.Brutal.KnifeKill) and targetChar and (os.clock() - LastKillTime > 0.3) then
         local targetPart = targetChar:FindFirstChild(Config.Aimbot.Target) or targetChar:FindFirstChild("Head")
         local tool = GetTool()
         
@@ -324,16 +311,31 @@ RunService.RenderStepped:Connect(function()
             
             if canShoot then
                 if Config.Brutal.AimKill and isGun then
-                    local oldCFrame = Camera.CFrame
-                    Camera.CFrame = CFrame.new(oldCFrame.Position, targetPart.Position)
-                    tool:Activate() 
-                    Camera.CFrame = oldCFrame
+                    local screenPos, onScreen = Camera:WorldToViewportPoint(targetPart.Position)
+                    if onScreen then
+                        -- SISTEMA DE TRIPLE RESPALDO PARA SIMULAR TOQUE
+                        if tap then
+                            -- 1. Función nativa de algunos ejecutores (la mas precisa)
+                            tap(screenPos.X, screenPos.Y)
+                        elseif VirtualUser then
+                            -- 2. Simulador de Android
+                            VirtualUser:CaptureController()
+                            VirtualUser:ClickButton1(Vector2.new(screenPos.X, screenPos.Y))
+                        elseif mouse1press and mouse1release then
+                            -- 3. Respaldo para ejecutores con ratón
+                            mouse1press()
+                            task.wait(0.05)
+                            mouse1release()
+                        end
+                    end
                     LastKillTime = os.clock()
+                    
                 elseif Config.Brutal.KnifeKill and isKnife then
                     local myRoot = char:FindFirstChild("HumanoidRootPart")
                     local enemyRoot = targetChar:FindFirstChild("HumanoidRootPart")
-                    if myRoot and enemyRoot and (myRoot.Position - enemyRoot.Position).Magnitude < 20 then
+                    if myRoot and enemyRoot and (myRoot.Position - enemyRoot.Position).Magnitude < 15 then
                         myRoot.CFrame = enemyRoot.CFrame * CFrame.new(0, 0, 2)
+                        task.wait(0.05)
                         tool:Activate()
                         LastKillTime = os.clock()
                     end
