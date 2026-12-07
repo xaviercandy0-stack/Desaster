@@ -1,5 +1,5 @@
 --[[
-    KESTREL PRO | MVS FLAWLESS V9 (SILENT AIM & TEAM FILTER)
+    KESTREL PRO | MVS FLAWLESS V9.1 (SILENT AIM & TEAM FIX)
     Executor: Delta (Android / Tablet)
     Creado por: chavixq on tiktok
 ]]
@@ -32,37 +32,19 @@ local LastKillTime = 0
 local FlyVel = nil
 local UI_Indicators = {}
 
--- Funciones de Equipo
-local function GetTeamColor(plr)
-    local char = plr.Character
-    if not char then return nil end
-    for _, v in pairs(char:GetChildren()) do
-        if v:IsA("Shirt") or v:IsA("Pants") then
-            -- En este juego, el color de la ropa suele indicar el equipo
-            if v.Color3 == Color3.fromRGB(0, 0, 0) then return "Asesino" end
-            if v.Color3 == Color3.fromRGB(0, 0, 255) then return "Policia" end
-        end
-    end
-    -- Alternativa: buscar un IntValue/StringValue en el personaje
-    local teamVal = char:FindFirstChild("Team") or char:FindFirstChild("Role")
-    if teamVal then return teamVal.Value end
-    return nil
-end
-
-local function IsEnemy(plr)
-    if not Config.Visual.TeamCheck then return true end
-    local myTeam = GetTeamColor(player)
-    local enemyTeam = GetTeamColor(plr)
-    if myTeam and enemyTeam then
-        return myTeam ~= enemyTeam
-    end
-    return true -- Si no detecta equipo, asume que es enemigo
-end
-
 local function IsAlive(plr)
     local char = plr.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     return hum and hum.Health > 0
+end
+
+-- FIX: Detección de equipo nativa de Roblox (Sin errores)
+local function IsEnemy(plr)
+    if not Config.Visual.TeamCheck then return true end
+    if plr.Team and player.Team then
+        return plr.Team ~= player.Team
+    end
+    return true 
 end
 
 local function GetTool()
@@ -91,7 +73,22 @@ Players.PlayerRemoving:Connect(function(plr) ClearESP(plr.Name) end)
 local old = parentGui:FindFirstChild("KestrelPro")
 if old then old:Destroy() end
 
-local gui = create("ScreenGui", { Name = "KestrelPro", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 999 }, parentGui)
+local gui = Instance.new("ScreenGui")
+gui.Name = "KestrelPro"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 999
+gui.Parent = parentGui
+
+local function create(class, props, parent)
+    local obj = Instance.new(class)
+    for key, value in pairs(props or {}) do obj[key] = value end
+    obj.Parent = parent
+    return obj
+end
+
+local function corner(obj, radius) create("UICorner", { CornerRadius = UDim.new(0, radius) }, obj) end
+
 local window = create("Frame", { Name = "MainWindow", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(700, 450), BackgroundColor3 = DARK, BorderSizePixel = 0, ClipsDescendants = true, Active = false }, gui)
 corner(window, 12)
 
@@ -106,7 +103,7 @@ Camera:GetPropertyChangedSignal("ViewportSize"):Connect(fitScreen)
 
 local header = create("Frame", { Size = UDim2.new(1, 0, 0, 48), BackgroundColor3 = Color3.fromRGB(190, 12, 75) }, window)
 create("UIGradient", { Color = ColorSequence.new(Color3.fromRGB(245, 30, 115), Color3.fromRGB(135, 15, 75)) }, header)
-create("TextLabel", { Position = UDim2.fromOffset(17, 0), Size = UDim2.new(0.7, 0, 1, 0), BackgroundTransparency = 1, Text = "KESTREL PRO  /  V9 SILENT", TextColor3 = WHITE, Font = Enum.Font.GothamBold, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left }, header)
+create("TextLabel", { Position = UDim2.fromOffset(17, 0), Size = UDim2.new(0.7, 0, 1, 0), BackgroundTransparency = 1, Text = "KESTREL PRO  /  V9.1 SILENT", TextColor3 = WHITE, Font = Enum.Font.GothamBold, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left }, header)
 
 local dragging, dragStart, startPosition
 header.InputBegan:Connect(function(input)
@@ -224,7 +221,6 @@ local function updateESP()
                 local rootPos = Camera:WorldToViewportPoint(root.Position)
                 local distToPlayer = (Camera.CFrame.Position - root.Position).Magnitude
                 
-                -- FIX: Caja 2.5x mas grande y filtro de 500m
                 if onScreen and distToPlayer < 500 then
                     local height = math.abs(headPos.Y - rootPos.Y) * 2.5
                     local width = height / 2
@@ -302,7 +298,6 @@ RunService.RenderStepped:Connect(function()
         hum.JumpPower = Config.Brutal.JumpHack
     end
 
-    -- AIMBOT SUAVE
     if Config.Aimbot.Enabled and targetChar then
         local tp = targetChar:FindFirstChild(Config.Aimbot.Target) or targetChar:FindFirstChild("Head")
         if tp then 
@@ -310,51 +305,37 @@ RunService.RenderStepped:Connect(function()
         end
     end
     
-    -- SILENT AIM / AIM KILL
     if (Config.Brutal.AimKill or Config.Brutal.KnifeKill) and targetChar and (os.clock() - LastKillTime > 0.25) then
         local targetPart = targetChar:FindFirstChild(Config.Aimbot.Target) or targetChar:FindFirstChild("Head")
         local tool = GetTool()
         
         if targetPart and tool then
-            -- Verificamos si es cuchillo o pistola
             local isKnife = (tool.Name == "CupidKarambit" or tool.Name == "BasicSai" or tool.Name == "FlySwatter" or tool.Name == "Spiritshard")
             local isGun = (tool.Name == "BlingUzi" or tool.Name == "StockingStuffer" or tool.Name == "SafariSniper")
             
-            -- WALLBANG CHECK (Si no esta activo, verifica paredes)
             local canShoot = true
             if not Config.Brutal.Wallbang then
                 local rayParams = RaycastParams.new()
                 rayParams.FilterDescendantsInstances = {player.Character, Camera}
                 rayParams.FilterType = Enum.RaycastFilterType.Exclude
                 local ray = Workspace:Raycast(Camera.CFrame.Position, targetPart.Position - Camera.CFrame.Position, rayParams)
-                if ray and not ray.Instance:IsDescendantOf(targetChar) then
-                    canShoot = false -- Hay una pared en medio
-                end
+                if ray and not ray.Instance:IsDescendantOf(targetChar) then canShoot = false end
             end
             
             if canShoot then
                 if Config.Brutal.AimKill and isGun then
-                    -- SILENT AIM: Guardamos el CFrame actual, apuntamos, disparamos, restauramos
                     local oldCFrame = Camera.CFrame
-                    Camera.CFrame = CFrame.new(oldCFrame.Position, targetPart.Position) -- Mover camara al enemigo invisiblemente
-                    
-                    -- Disparar
+                    Camera.CFrame = CFrame.new(oldCFrame.Position, targetPart.Position)
                     tool:Activate() 
-                    
-                    Camera.CFrame = oldCFrame -- Restaurar camara al instante
+                    Camera.CFrame = oldCFrame
                     LastKillTime = os.clock()
-                    
                 elseif Config.Brutal.KnifeKill and isKnife then
-                    -- KNIFE KILL: Teletransporte micro (solo si estas cerca) y cortar
                     local myRoot = char:FindFirstChild("HumanoidRootPart")
                     local enemyRoot = targetChar:FindFirstChild("HumanoidRootPart")
-                    
-                    if myRoot and enemyRoot then
-                        if (myRoot.Position - enemyRoot.Position).Magnitude < 20 then -- Solo si estas a 20 studs
-                            myRoot.CFrame = enemyRoot.CFrame * CFrame.new(0, 0, 2) -- Te pegas al enemigo
-                            tool:Activate()
-                            LastKillTime = os.clock()
-                        end
+                    if myRoot and enemyRoot and (myRoot.Position - enemyRoot.Position).Magnitude < 20 then
+                        myRoot.CFrame = enemyRoot.CFrame * CFrame.new(0, 0, 2)
+                        tool:Activate()
+                        LastKillTime = os.clock()
                     end
                 end
             end
