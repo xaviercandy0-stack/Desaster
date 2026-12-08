@@ -1,5 +1,5 @@
 --[[
-    KESTREL PRO | MVS FLAWLESS V15 (CUSTOM FIRE BUTTON)
+    KESTREL PRO | MVS FLAWLESS V16 (FULL MENU + FIRE BUTTON)
     Executor: Delta (Android / Tablet)
     Creado por: chavixq on tiktok
 ]]
@@ -22,13 +22,17 @@ local WHITE = Color3.fromRGB(240, 240, 248)
 local MUTED = Color3.fromRGB(145, 148, 165)
 
 local Config = {
-    Visual = { Enabled = true, Box = true, Distance = true, TeamCheck = true },
-    Aimbot = { FOV = 300, Target = "Head" }
+    Visual = { Enabled = true, Box = true, Line = true, Skeleton = true, Distance = true, Health = true, TeamCheck = true },
+    Aimbot = { Enabled = false, FOV = 200, Smoothness = 0.15, Target = "Head" },
+    Brutal = { AutoFire = false, KnifeKill = false, Wallbang = false, Fly = false, FlySpeed = 60, SpeedHack = 16, JumpHack = 50 }
 }
 
 local ActiveDrawings = {}
+local LastKillTime = 0
+local FlyVel = nil
 local UI_Indicators = {}
 
+-- Funciones Seguras (Regla de Oro)
 local function IsEnemy(plr)
     if not Config.Visual.TeamCheck then return true end
     local success, result = pcall(function()
@@ -43,6 +47,15 @@ local function IsAlive(plr)
         local char = plr.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         return hum and hum.Health > 0
+    end)
+    return success and result
+end
+
+local function GetTool()
+    local success, result = pcall(function()
+        local char = player.Character
+        if not char then return nil end
+        return char:FindFirstChildOfClass("Tool")
     end)
     return success and result
 end
@@ -63,7 +76,7 @@ end
 
 Players.PlayerRemoving:Connect(function(plr) ClearESP(plr.Name) end)
 
--- UI
+-- UI PRINCIPAL
 local old = parentGui:FindFirstChild("KestrelPro")
 if old then old:Destroy() end
 
@@ -87,20 +100,20 @@ local function corner(obj, radius) create("UICorner", { CornerRadius = UDim.new(
 local fireBtn = create("TextButton", {
     Name = "FireButton",
     Parent = gui,
-    Size = UDim2.fromOffset(80, 80),
-    Position = UDim2.new(1, -100, 0.5, -40), -- A la derecha de la pantalla
+    Size = UDim2.fromOffset(70, 70),
+    Position = UDim2.new(1, -90, 0.5, -35),
     BackgroundColor3 = Color3.fromRGB(200, 0, 0),
     Text = "🔥\nFIRE",
     TextColor3 = WHITE,
     Font = Enum.Font.GothamBlack,
-    TextSize = 18,
+    TextSize = 16,
     AutoButtonColor = false,
     ZIndex = 999
 })
-corner(fireBtn, 40)
+corner(fireBtn, 35)
 create("UIStroke", { Color = WHITE, Thickness = 2 }, fireBtn)
 
--- ==================== VENTANA PRINCIPAL ====================
+-- ==================== VENTANA DEL MENÚ ====================
 local window = create("Frame", { Name = "MainWindow", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(700, 450), BackgroundColor3 = DARK, BorderSizePixel = 0, ClipsDescendants = true, Active = false }, gui)
 corner(window, 12)
 
@@ -115,7 +128,7 @@ Camera:GetPropertyChangedSignal("ViewportSize"):Connect(fitScreen)
 
 local header = create("Frame", { Size = UDim2.new(1, 0, 0, 48), BackgroundColor3 = Color3.fromRGB(190, 12, 75) }, window)
 create("UIGradient", { Color = ColorSequence.new(Color3.fromRGB(245, 30, 115), Color3.fromRGB(135, 15, 75)) }, header)
-create("TextLabel", { Position = UDim2.fromOffset(17, 0), Size = UDim2.new(0.7, 0, 1, 0), BackgroundTransparency = 1, Text = "KESTREL PRO  /  V15 FIRE BTN", TextColor3 = WHITE, Font = Enum.Font.GothamBold, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left }, header)
+create("TextLabel", { Position = UDim2.fromOffset(17, 0), Size = UDim2.new(0.7, 0, 1, 0), BackgroundTransparency = 1, Text = "KESTREL PRO  /  V16 FULL", TextColor3 = WHITE, Font = Enum.Font.GothamBold, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left }, header)
 
 local dragging, dragStart, startPosition
 header.InputBegan:Connect(function(input)
@@ -138,7 +151,7 @@ corner(sidebar, 8)
 local content = create("Frame", { Position = UDim2.fromOffset(165, 58), Size = UDim2.new(1, -175, 1, -68), BackgroundColor3 = PANEL }, window)
 corner(content, 8)
 
-local tabs = { "Visual" }
+local tabs = { "Visual", "Aimbot", "Brutal" }
 local pages, tabButtons, currentTab = {}, {}, nil
 
 local function selectTab(name)
@@ -175,11 +188,37 @@ local function createToggle(page, name, configTable, configKey)
     end)
 end
 
+local function createCycler(page, name, configTable, configKey, values, suffix)
+    local btn = create("TextButton", { Size = UDim2.new(1, 0, 0, 35), BackgroundColor3 = ELEMENT, AutoButtonColor = false }, page)
+    corner(btn, 6)
+    local lbl = create("TextLabel", { Position = UDim2.fromOffset(10, 0), Size = UDim2.new(0.8, 0, 1, 0), BackgroundTransparency = 1, Text = name .. ": " .. tostring(configTable[configKey]) .. suffix, TextColor3 = WHITE, Font = Enum.Font.Gotham, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left }, btn)
+    btn.MouseButton1Click:Connect(function()
+        local currentIdx = 1
+        for i, v in ipairs(values) do if v == configTable[configKey] then currentIdx = i break end end
+        currentIdx = (currentIdx % #values) + 1
+        configTable[configKey] = values[currentIdx]
+        lbl.Text = name .. ": " .. tostring(configTable[configKey]) .. suffix
+    end)
+end
+
+-- Llenar Pestañas
 createToggle(pages["Visual"], "ESP Master", Config.Visual, "Enabled")
 createToggle(pages["Visual"], "ESP Box", Config.Visual, "Box")
+createToggle(pages["Visual"], "ESP Skeleton", Config.Visual, "Skeleton")
 createToggle(pages["Visual"], "ESP Distance", Config.Visual, "Distance")
+createToggle(pages["Visual"], "ESP Health", Config.Visual, "Health")
 createToggle(pages["Visual"], "Team Check (Ignorar Aliados)", Config.Visual, "TeamCheck")
 
+createToggle(pages["Aimbot"], "Aimbot Suave (Soft)", Config.Aimbot, "Enabled")
+
+createToggle(pages["Brutal"], "AUTO FIRE (Disparo Auto)", Config.Brutal, "AutoFire")
+createToggle(pages["Brutal"], "KNIFE KILL (Cuchillo)", Config.Brutal, "KnifeKill")
+createToggle(pages["Brutal"], "WALLBANG (Atraviesa Paredes)", Config.Brutal, "Wallbang")
+createToggle(pages["Brutal"], "FLY (Volar)", Config.Brutal, "Fly")
+createCycler(pages["Brutal"], "Velocidad", Config.Brutal, "SpeedHack", {16, 50, 100}, " (Speed)")
+createCycler(pages["Brutal"], "Salto", Config.Brutal, "JumpHack", {50, 100, 200}, " (Jump)")
+
+-- Botones de Cierre
 local minimizeBtn = create("TextButton", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -12, 1, -45), Size = UDim2.fromOffset(105, 25), BackgroundColor3 = Color3.fromRGB(60, 60, 80), Text = "MINIMIZAR", TextColor3 = WHITE, Font = Enum.Font.GothamBold, TextSize = 10 }, sidebar)
 corner(minimizeBtn, 6)
 local closeAllBtn = create("TextButton", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -12, 1, -10), Size = UDim2.fromOffset(105, 25), BackgroundColor3 = Color3.fromRGB(150, 20, 65), Text = "CERRAR TODO", TextColor3 = WHITE, Font = Enum.Font.GothamBold, TextSize = 10 }, sidebar)
@@ -191,6 +230,11 @@ minimizeBtn.Activated:Connect(function() window.Visible = false; reopen.Visible 
 reopen.Activated:Connect(function() window.Visible = true; reopen.Visible = false end)
 closeAllBtn.Activated:Connect(function()
     for _, data in ipairs(UI_Indicators) do data.configTable[data.configKey] = false; data.ind.Text = "OFF"; data.ind.BackgroundColor3 = MUTED end
+    if player.Character then
+        local hum = player.Character:FindFirstChildOfClass("Humanoid")
+        if FlyVel then FlyVel:Destroy(); FlyVel = nil end
+        if hum then hum.PlatformStand = false; hum.WalkSpeed = 16; hum.JumpPower = 50 end
+    end
     ClearESP(); gui:Destroy()
 end)
 selectTab("Visual")
@@ -201,8 +245,8 @@ local function updateESP()
     for _, plr in pairs(Players:GetPlayers()) do
         if plr ~= player and IsAlive(plr) and IsEnemy(plr) then
             local char = plr.Character
-            local head = char and char:FindFirstChild("Head")
-            local root = char and char:FindFirstChild("HumanoidRootPart")
+            local head = char:FindFirstChild("Head")
+            local root = char:FindFirstChild("HumanoidRootPart")
             if head and root then
                 local headPos, onScreen = Camera:WorldToViewportPoint(head.Position)
                 local rootPos = Camera:WorldToViewportPoint(root.Position)
@@ -256,37 +300,109 @@ local function getClosestTarget()
     return closest
 end
 
--- ==================== LÓGICA DEL BOTÓN DE DISPARO ====================
-local isFiring = false
-fireBtn.MouseButton1Down:Connect(function()
-    if isFiring then return end
-    isFiring = true
-    fireBtn.BackgroundColor3 = Color3.fromRGB(255, 100, 100) -- Se ilumina al presionar
-    
+local function updateFly()
+    local char = player.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not root or not hum then return end
+    if Config.Brutal.Fly then
+        hum.PlatformStand = true 
+        if not FlyVel then
+            FlyVel = Instance.new("BodyVelocity"); FlyVel.Name = "FlyVel"; FlyVel.MaxForce = Vector3.new(math.huge, math.huge, math.huge); FlyVel.P = 10000; FlyVel.Parent = root
+        end
+        local moveDir = hum.MoveDirection
+        if moveDir.Magnitude > 0 then FlyVel.Velocity = moveDir * Config.Brutal.FlySpeed + Vector3.new(0, 2, 0) else FlyVel.Velocity = Vector3.new(0, 0, 0) end
+    else
+        hum.PlatformStand = false
+        if FlyVel then FlyVel:Destroy(); FlyVel = nil end
+    end
+end
+
+-- ==================== FUNCIÓN DE DISPARO (FIRE BUTTON Y AUTO FIRE) ====================
+local function ExecuteShot()
     local target = getClosestTarget()
-    if target then
-        local head = target:FindFirstChild("Head")
-        local myChar = player.Character
-        local tool = myChar and myChar:FindFirstChildOfClass("Tool")
-        
-        if head and tool and myChar:FindFirstChild("HumanoidRootPart") then
-            -- 1. Forzar al personaje a mirar al enemigo (evita que la bala salga hacia atrás)
+    if not target then return end
+    
+    local head = target:FindFirstChild(Config.Aimbot.Target) or target:FindFirstChild("Head")
+    local myChar = player.Character
+    local tool = GetTool()
+    
+    if head and tool and myChar and myChar:FindFirstChild("HumanoidRootPart") then
+        -- Verificar paredes (Wallbang)
+        local canShoot = true
+        if not Config.Brutal.Wallbang then
+            local rayParams = RaycastParams.new()
+            rayParams.FilterDescendantsInstances = {myChar, Camera}
+            rayParams.FilterType = Enum.RaycastFilterType.Exclude
+            local ray = Workspace:Raycast(Camera.CFrame.Position, head.Position - Camera.CFrame.Position, rayParams)
+            if ray and not ray.Instance:IsDescendantOf(target) then canShoot = false end
+        end
+
+        if canShoot then
+            -- 1. Forzar al personaje a mirar al enemigo
             myChar.HumanoidRootPart.CFrame = CFrame.lookAt(myChar.HumanoidRootPart.Position, Vector3.new(head.Position.X, myChar.HumanoidRootPart.Position.Y, head.Position.Z))
             
-            -- 2. Forzar la cámara a mirar al enemigo
-            Camera.CFrame = CFrame.lookAt(Camera.CFrame.Position, head.Position)
-            
-            -- 3. Disparar usando el gatillo nativo del arma
-            task.wait(0.05) -- Pequeño delay para asegurar que el motor registre el giro
+            -- 2. Disparar usando el gatillo nativo
+            task.wait(0.03) 
             tool:Activate()
         end
     end
-    
-    task.wait(0.3) -- Cooldown para no disparar 100 veces por segundo
+end
+
+-- Lógica del Botón Flotante
+fireBtn.MouseButton1Down:Connect(function()
+    fireBtn.BackgroundColor3 = Color3.fromRGB(255, 100, 100)
+    ExecuteShot()
+    task.wait(0.2)
     fireBtn.BackgroundColor3 = Color3.fromRGB(200, 0, 0)
-    isFiring = false
 end)
 
+-- Loop Principal
 RunService.RenderStepped:Connect(function()
     updateESP()
+    updateFly()
+    
+    -- Aimbot Suave (Cámara)
+    if Config.Aimbot.Enabled then
+        local targetChar = getClosestTarget()
+        if targetChar then
+            local tp = targetChar:FindFirstChild(Config.Aimbot.Target) or targetChar:FindFirstChild("Head")
+            if tp then 
+                Camera.CFrame = Camera.CFrame:Lerp(CFrame.new(Camera.CFrame.Position, tp.Position), Config.Aimbot.Smoothness)
+            end
+        end
+    end
+    
+    -- Auto Fire (Aim Kill)
+    if Config.Brutal.AutoFire and (os.clock() - LastKillTime > 0.3) then
+        ExecuteShot()
+        LastKillTime = os.clock()
+    end
+    
+    -- Knife Kill
+    if Config.Brutal.KnifeKill and (os.clock() - LastKillTime > 0.3) then
+        local targetChar = getClosestTarget()
+        local tool = GetTool()
+        if targetChar and tool then
+            local isKnife = (tool.Name == "CupidKarambit" or tool.Name == "BasicSai" or tool.Name == "Spiritshard")
+            if isKnife then
+                local myRoot = player.Character:FindFirstChild("HumanoidRootPart")
+                local enemyRoot = targetChar:FindFirstChild("HumanoidRootPart")
+                if myRoot and enemyRoot and (myRoot.Position - enemyRoot.Position).Magnitude < 15 then
+                    myRoot.CFrame = enemyRoot.CFrame * CFrame.new(0, 0, 2)
+                    task.wait(0.05)
+                    tool:Activate()
+                    LastKillTime = os.clock()
+                end
+            end
+        end
+    end
+    
+    -- Speed y Jump
+    local char = player.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum and not Config.Brutal.Fly then
+        hum.WalkSpeed = Config.Brutal.SpeedHack
+        hum.JumpPower = Config.Brutal.JumpHack
+    end
 end)
