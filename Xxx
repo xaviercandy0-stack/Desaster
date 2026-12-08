@@ -1,0 +1,366 @@
+-- lang: Lua | target: Delta / Fluxus / Codex (Android)
+-- Samsung Tab A9 friendly
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+-- ==================== SETTINGS ====================
+local Settings = {
+    Aimbot = false,
+    Aimlock = false,
+    ESP = false,
+    AimPart = "Head",
+    FOV = 160,
+    Smoothness = 0.22,
+    TeamCheck = true,
+    WallCheck = false,
+    ESPColor = Color3.fromRGB(0, 255, 140)
+}
+
+-- ==================== GUI (compatible con Delta) ====================
+local function CreateGui()
+    local ScreenGui = Instance.new("ScreenGui")
+    ScreenGui.Name = "ChavixqMobile"
+    ScreenGui.ResetOnSpawn = false
+    ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    ScreenGui.IgnoreGuiInset = true
+    ScreenGui.DisplayOrder = 999
+
+    -- Primero intenta CoreGui, si falla → PlayerGui (lo que usa Delta)
+    local success = pcall(function()
+        ScreenGui.Parent = game:GetService("CoreGui")
+    end)
+    if not success or not ScreenGui.Parent then
+        ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+    end
+
+    local Main = Instance.new("Frame")
+    Main.Name = "Main"
+    Main.Size = UDim2.new(0, 300, 0, 340)
+    Main.Position = UDim2.new(0.04, 0, 0.22, 0)
+    Main.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
+    Main.BorderSizePixel = 0
+    Main.Active = true
+    Main.Parent = ScreenGui
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 14)
+    corner.Parent = Main
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(0, 255, 140)
+    stroke.Thickness = 1.6
+    stroke.Parent = Main
+
+    -- Title bar (zona de arrastre)
+    local TitleBar = Instance.new("Frame")
+    TitleBar.Size = UDim2.new(1, 0, 0, 46)
+    TitleBar.BackgroundColor3 = Color3.fromRGB(10, 10, 14)
+    TitleBar.BorderSizePixel = 0
+    TitleBar.Parent = Main
+
+    local titleCorner = Instance.new("UICorner")
+    titleCorner.CornerRadius = UDim.new(0, 14)
+    titleCorner.Parent = TitleBar
+
+    local Title = Instance.new("TextLabel")
+    Title.Size = UDim2.new(1, -90, 1, 0)
+    Title.Position = UDim2.new(0, 16, 0, 0)
+    Title.BackgroundTransparency = 1
+    Title.Text = "chavixq // mobile"
+    Title.TextColor3 = Color3.fromRGB(0, 255, 140)
+    Title.Font = Enum.Font.GothamBold
+    Title.TextSize = 17
+    Title.TextXAlignment = Enum.TextXAlignment.Left
+    Title.Parent = TitleBar
+
+    -- Botón minimizar
+    local MinBtn = Instance.new("TextButton")
+    MinBtn.Size = UDim2.new(0, 40, 0, 32)
+    MinBtn.Position = UDim2.new(1, -52, 0.5, -16)
+    MinBtn.BackgroundColor3 = Color3.fromRGB(32, 32, 38)
+    MinBtn.Text = "–"
+    MinBtn.TextColor3 = Color3.fromRGB(240, 240, 240)
+    MinBtn.Font = Enum.Font.GothamBold
+    MinBtn.TextSize = 24
+    MinBtn.Parent = TitleBar
+
+    local minCorner = Instance.new("UICorner")
+    minCorner.CornerRadius = UDim.new(0, 8)
+    minCorner.Parent = MinBtn
+
+    -- Contenido
+    local Content = Instance.new("Frame")
+    Content.Name = "Content"
+    Content.Size = UDim2.new(1, -24, 1, -60)
+    Content.Position = UDim2.new(0, 12, 0, 52)
+    Content.BackgroundTransparency = 1
+    Content.Parent = Main
+
+    local list = Instance.new("UIListLayout")
+    list.Padding = UDim.new(0, 9)
+    list.Parent = Content
+
+    -- Función para crear toggles grandes (fáciles de tocar)
+    local function MakeToggle(text, key)
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(1, 0, 0, 46)
+        btn.BackgroundColor3 = Color3.fromRGB(26, 26, 32)
+        btn.Text = text .. "  [OFF]"
+        btn.TextColor3 = Color3.fromRGB(200, 200, 200)
+        btn.Font = Enum.Font.Gotham
+        btn.TextSize = 16
+        btn.AutoButtonColor = false
+        btn.Parent = Content
+
+        local c = Instance.new("UICorner")
+        c.CornerRadius = UDim.new(0, 10)
+        c.Parent = btn
+
+        local function refresh()
+            if Settings[key] then
+                btn.Text = text .. "  [ON]"
+                btn.BackgroundColor3 = Color3.fromRGB(0, 85, 50)
+                btn.TextColor3 = Color3.fromRGB(0, 255, 140)
+            else
+                btn.Text = text .. "  [OFF]"
+                btn.BackgroundColor3 = Color3.fromRGB(26, 26, 32)
+                btn.TextColor3 = Color3.fromRGB(200, 200, 200)
+            end
+        end
+
+        btn.MouseButton1Click:Connect(function()
+            Settings[key] = not Settings[key]
+            refresh()
+        end)
+        refresh()
+    end
+
+    MakeToggle("Aimbot", "Aimbot")
+    MakeToggle("Aimlock", "Aimlock")
+    MakeToggle("ESP", "ESP")
+    MakeToggle("Team Check", "TeamCheck")
+    MakeToggle("Wall Check", "WallCheck")
+
+    -- FOV
+    local FOVFrame = Instance.new("Frame")
+    FOVFrame.Size = UDim2.new(1, 0, 0, 46)
+    FOVFrame.BackgroundColor3 = Color3.fromRGB(26, 26, 32)
+    FOVFrame.Parent = Content
+
+    local fovCorner = Instance.new("UICorner")
+    fovCorner.CornerRadius = UDim.new(0, 10)
+    fovCorner.Parent = FOVFrame
+
+    local FOVLabel = Instance.new("TextLabel")
+    FOVLabel.Size = UDim2.new(0.5, 0, 1, 0)
+    FOVLabel.BackgroundTransparency = 1
+    FOVLabel.Text = "FOV: " .. Settings.FOV
+    FOVLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+    FOVLabel.Font = Enum.Font.Gotham
+    FOVLabel.TextSize = 15
+    FOVLabel.Parent = FOVFrame
+
+    local function setFOV(delta)
+        Settings.FOV = math.clamp(Settings.FOV + delta, 50, 360)
+        FOVLabel.Text = "FOV: " .. Settings.FOV
+    end
+
+    local Minus = Instance.new("TextButton")
+    Minus.Size = UDim2.new(0, 44, 0, 34)
+    Minus.Position = UDim2.new(0.55, 0, 0.5, -17)
+    Minus.BackgroundColor3 = Color3.fromRGB(45, 45, 52)
+    Minus.Text = "-"
+    Minus.TextColor3 = Color3.fromRGB(255, 255, 255)
+    Minus.Font = Enum.Font.GothamBold
+    Minus.TextSize = 20
+    Minus.Parent = FOVFrame
+    Minus.MouseButton1Click:Connect(function() setFOV(-25) end)
+
+    local Plus = Instance.new("TextButton")
+    Plus.Size = UDim2.new(0, 44, 0, 34)
+    Plus.Position = UDim2.new(0.76, 0, 0.5, -17)
+    Plus.BackgroundColor3 = Color3.fromRGB(45, 45, 52)
+    Plus.Text = "+"
+    Plus.TextColor3 = Color3.fromRGB(255, 255, 255)
+    Plus.Font = Enum.Font.GothamBold
+    Plus.TextSize = 20
+    Plus.Parent = FOVFrame
+    Plus.MouseButton1Click:Connect(function() setFOV(25) end)
+
+    -- ==================== DRAG TÁCTIL ====================
+    local dragging = false
+    local dragStart, startPos
+
+    TitleBar.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = Main.Position
+        end
+    end)
+
+    TitleBar.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - dragStart
+            Main.Position = UDim2.new(
+                startPos.X.Scale,
+                startPos.X.Offset + delta.X,
+                startPos.Y.Scale,
+                startPos.Y.Offset + delta.Y
+            )
+        end
+    end)
+
+    -- Minimizar
+    local minimized = false
+    MinBtn.MouseButton1Click:Connect(function()
+        minimized = not minimized
+        if minimized then
+            Content.Visible = false
+            Main.Size = UDim2.new(0, 300, 0, 46)
+            MinBtn.Text = "+"
+        else
+            Content.Visible = true
+            Main.Size = UDim2.new(0, 300, 0, 340)
+            MinBtn.Text = "–"
+        end
+    end)
+
+    return ScreenGui
+end
+
+local Gui = CreateGui()
+print("[chavixq] menú cargado en " .. (Gui.Parent and Gui.Parent.Name or "nil"))
+
+-- ==================== LÓGICA ====================
+local function isAlive(plr)
+    return plr and plr.Character and plr.Character:FindFirstChild("Humanoid") and plr.Character.Humanoid.Health > 0
+end
+
+local function isVisible(part)
+    if not Settings.WallCheck then return true end
+    local origin = Camera.CFrame.Position
+    local dir = (part.Position - origin)
+    local ray = Ray.new(origin, dir.Unit * dir.Magnitude)
+    local hit = workspace:FindPartOnRayWithIgnoreList(ray, {LocalPlayer.Character, Camera})
+    return hit == nil or hit:IsDescendantOf(part.Parent)
+end
+
+local function getClosest()
+    local closest, closestDist = nil, Settings.FOV
+    local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr \~= LocalPlayer and isAlive(plr) then
+            if Settings.TeamCheck and plr.Team and plr.Team == LocalPlayer.Team then
+                -- skip
+            else
+                local part = plr.Character:FindFirstChild(Settings.AimPart) or plr.Character:FindFirstChild("HumanoidRootPart")
+                if part and isVisible(part) then
+                    local screenPos, onScreen = Camera:WorldToViewportPoint(part.Position)
+                    if onScreen then
+                        local dist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+                        if dist < closestDist then
+                            closestDist = dist
+                            closest = part
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return closest
+end
+
+-- Aimbot / Aimlock
+RunService.RenderStepped:Connect(function()
+    if not (Settings.Aimbot or Settings.Aimlock) then return end
+    local target = getClosest()
+    if not target then return end
+
+    local cam = Camera.CFrame
+    local goal = CFrame.new(cam.Position, target.Position)
+
+    if Settings.Aimlock then
+        Camera.CFrame = cam:Lerp(goal, 0.6)
+    else
+        Camera.CFrame = cam:Lerp(goal, Settings.Smoothness)
+    end
+end)
+
+-- ESP
+local ESPFolder = {}
+
+local function clearESP()
+    for _, v in pairs(ESPFolder) do
+        if v and v.Parent then v:Destroy() end
+    end
+    table.clear(ESPFolder)
+end
+
+local function createESP(plr)
+    if not isAlive(plr) then return end
+    local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+
+    local bill = Instance.new("BillboardGui")
+    bill.Name = "ESP_" .. plr.Name
+    bill.Adornee = hrp
+    bill.Size = UDim2.new(0, 130, 0, 40)
+    bill.StudsOffset = Vector3.new(0, 3.4, 0)
+    bill.AlwaysOnTop = true
+    bill.Parent = hrp
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, 0, 1, 0)
+    label.BackgroundTransparency = 1
+    label.Text = plr.Name
+    label.TextColor3 = Settings.ESPColor
+    label.TextStrokeTransparency = 0.35
+    label.Font = Enum.Font.GothamBold
+    label.TextSize = 15
+    label.Parent = bill
+
+    ESPFolder[plr] = bill
+end
+
+RunService.Heartbeat:Connect(function()
+    if not Settings.ESP then
+        clearESP()
+        return
+    end
+
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr \~= LocalPlayer then
+            if Settings.TeamCheck and plr.Team and plr.Team == LocalPlayer.Team then
+                if ESPFolder[plr] then
+                    ESPFolder[plr]:Destroy()
+                    ESPFolder[plr] = nil
+                end
+            else
+                if not ESPFolder[plr] or not ESPFolder[plr].Parent then
+                    createESP(plr)
+                end
+            end
+        end
+    end
+end)
+
+Players.PlayerRemoving:Connect(function(plr)
+    if ESPFolder[plr] then
+        ESPFolder[plr]:Destroy()
+        ESPFolder[plr] = nil
+    end
+end)
+
+print("[chavixq] todo listo — aimbot / aimlock / esp activos")
