@@ -1,0 +1,49 @@
+-- TEST MÍNIMO PARA DELTA (cópialo solo este primero)
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+
+local function getParent()
+    local ok, parent = pcall(function()
+        if gethui then return gethui() end
+        return nil
+    end)
+    if ok and parent then return parent end
+
+    ok, parent = pcall(function()
+        return game:GetService("CoreGui")
+    end)
+    if ok and parent then return parent end
+
+    return LocalPlayer:WaitForChild("PlayerGui", 5)
+end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "ChavixqTest"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.IgnoreGuiInset = true
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.DisplayOrder = 9999
+
+local parent = getParent()
+if not parent then
+    warn("[chavixq] No se pudo encontrar ningún parent para el GUI")
+    return
+end
+
+ScreenGui.Parent = parent
+
+local Button = Instance.new("TextButton")
+Button.Size = UDim2.new(0, 320, 0, 90)
+Button.Position = UDim2.new(0.5, -160, 0.15, 0)
+Button.BackgroundColor3 = Color3.fromRGB(220, 30, 30)
+Button.Text = "CHAVIXQ LOADED\nSi ves esto, el executor funciona"
+Button.TextColor3 = Color3.fromRGB(255, 255, 255)
+Button.Font = Enum.Font.GothamBold
+Button.TextSize = 18
+Button.Parent = ScreenGui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 12)
+corner.Parent = Button
+
+print("[chavixq] TEST GUI creado en →", parent.Name)
