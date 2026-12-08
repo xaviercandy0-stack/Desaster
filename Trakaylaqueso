@@ -1,62 +1,75 @@
 -- ==========================================
--- ROBLOX MOD MENU - DELTA EXECUTOR
--- Compatible con Android / Tablet
+-- ROBLOX MOD MENU - DELTA EXECUTOR (VERSIÓN ESTABLE)
 -- ==========================================
 
 local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
 local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
 
 -- CONFIGURACIÓN
 local Config = {
     Aimbot = true,
-    AimLock = false, -- Si es true, bloquea la mira al primer enemigo detectado
+    AimLock = false, 
     ESP = true,
-    FOV = 180,       -- Campo de visión del aimbot
-    TeamCheck = true -- Si es true, solo apunta a enemigos de otro equipo
+    FOV = 180,       
+    TeamCheck = true 
 }
 
 -- VARIABLES INTERNAS
 local Target = nil
-local Mouse = LocalPlayer:GetMouse()
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.ResetOnSpawn = false
-ScreenGui.Name = "ModMenuGUI"
-ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+local ScreenGui = nil
+local Frame = nil
+local Minimized = false
 
--- --- MENÚ FLOTANTE ---
-local Frame = Instance.new("Frame")
-Frame.Size = UDim2.new(0, 200, 0, 50)
+-- Esperar a que el PlayerGui exista (Crucial para que funcione)
+if not LocalPlayer:FindFirstChild("PlayerGui") then
+    LocalPlayer.CharacterAdded:Wait()
+end
+
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+-- --- CREAR MENÚ FLOTANTE ---
+ScreenGui = Instance.new("ScreenGui")
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Name = "TrakaMenu"
+ScreenGui.Parent = PlayerGui
+
+Frame = Instance.new("Frame")
+Frame.Size = UDim2.new(0, 220, 0, 60)
 Frame.Position = UDim2.new(0, 10, 0, 10)
-Frame.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+Frame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
 Frame.BorderSizePixel = 2
-Frame.BorderColor3 = Color3.fromRGB(255, 255, 255)
+Frame.BorderColor3 = Color3.fromRGB(100, 100, 100)
 Frame.BackgroundTransparency = 0.1
 Frame.Parent = ScreenGui
 Frame.Active = true
 Frame.Draggable = true
 
+-- Título
 local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, 0, 1, 0)
-Title.Text = "🎮 Mod Menu [Delta]"
-Title.Font = Enum.Font.GothinBold
-Title.TextSize = 18
+Title.Text = "🎮 Traka Menu [Delta]"
+Title.Font = Enum.Font.GothicBold
+Title.TextSize = 16
 Title.TextColor3 = Color3.fromRGB(255, 255, 255)
 Title.BackgroundTransparency = 1
+Title.TextWrapped = true
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.TextYAlignment = Enum.TextYAlignment.Center
 Title.Parent = Frame
 
--- Botón de Minimizar/Expandir
+-- Botón Minimizar
 local MinBtn = Instance.new("TextButton")
 MinBtn.Size = UDim2.new(0, 40, 0, 40)
-MinBtn.Position = UDim2.new(1, -45, 0, 5)
+MinBtn.Position = UDim2.new(1, -45, 0, 10)
 MinBtn.Text = "-"
 MinBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-MinBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+MinBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+MinBtn.Font = Enum.Font.GothicBold
+MinBtn.TextSize = 20
 MinBtn.Parent = Frame
-
-local Minimized = false
 
 MinBtn.MouseButton1Click:Connect(function()
     Minimized = not Minimized
@@ -67,18 +80,18 @@ MinBtn.MouseButton1Click:Connect(function()
     end
 end)
 
--- Indicador de Estado (Visual)
+-- Etiqueta de estado
 local StatusLabel = Instance.new("TextLabel")
-StatusLabel.Size = UDim2.new(1, 0, 0, 30)
+StatusLabel.Size = UDim2.new(1, 0, 0, 25)
 StatusLabel.Position = UDim2.new(0, 0, 1, 0)
 StatusLabel.Text = "Estado: Activo"
 StatusLabel.TextColor3 = Color3.fromRGB(0, 255, 0)
 StatusLabel.BackgroundTransparency = 1
-StatusLabel.Font = Enum.Font.Gothic
-StatusLabel.TextSize = 14
+StatusLabel.Font = Enum.Font.SourceSans
+StatusLabel.TextSize = 12
 StatusLabel.Parent = Frame
 
--- --- FUNCIONES DE AIMBOT Y ESP ---
+-- --- LÓGICA DE AIMBOT Y ESP ---
 
 local function getClosestEnemy()
     local closest = nil
@@ -89,7 +102,6 @@ local function getClosestEnemy()
 
     for _, player in ipairs(Players:GetPlayers()) do
         if player ~= LocalPlayer then
-            -- Check Team
             if Config.TeamCheck and player.Team == LocalPlayer.Team then continue end
             
             local char = player.Character
@@ -97,11 +109,10 @@ local function getClosestEnemy()
                 local headPos = char.Head.Position
                 local dist = (myPos - headPos).Magnitude
                 
-                -- Check if within FOV
                 local angle = math.deg(math.acos(
                     (Camera.CFrame.LookVector:Dot((headPos - Camera.CFrame.Position).Unit))
                 ))
-                
+
                 if angle < Config.FOV and dist < minDist then
                     minDist = dist
                     closest = player
@@ -114,69 +125,59 @@ end
 
 -- Loop Principal
 RunService.RenderStepped:Connect(function()
-    -- Actualizar UI
+    -- Actualizar UI solo si no está minimizado
     if not Minimized then
         StatusLabel.Text = "Objetivo: " .. (Target and Target.Name or "Ninguno")
     end
 
-    -- AIMBOT LOGIC
+    -- AIMBOT
     if Config.Aimbot then
         local enemy = getClosestEnemy()
-        
+
         if enemy and enemy.Character and enemy.Character:FindFirstChild("Head") then
             Target = enemy
             local targetPos = enemy.Character.Head.Position
-            
-            -- Convertir posición 3D a pantalla 2D
             local screenPos, onScreen = Camera:WorldToScreenPoint(targetPos)
-            
+
             if onScreen then
-                -- Mover el mouse hacia el objetivo (Simulación de Aim)
-                -- Nota: En Roblox móvil, esto a veces requiere toques específicos.
-                -- Aquí usamos una técnica de "LookAt" para la cámara si es FPS, 
-                -- o movemos el mouse virtualmente si el juego lo permite.
-                
-                -- Método universal: Hacer que la cámara mire al objetivo
-                local direction = (targetPos - Camera.CFrame.Position).Unit
+                -- Mover cámara hacia el objetivo
                 Camera.CFrame = CFrame.new(Camera.CFrame.Position, targetPos)
             end
         else
             Target = nil
         end
     end
-    
-    -- AIMLOCK LOGIC (Si está activado, mantiene el foco)
+
+    -- AIMLOCK
     if Config.AimLock and Target and Target.Character and Target.Character:FindFirstChild("Head") then
         local targetPos = Target.Character.Head.Position
         Camera.CFrame = CFrame.new(Camera.CFrame.Position, targetPos)
     end
 
-    -- ESP LOGIC
+    -- ESP
     if Config.ESP then
         for _, player in ipairs(Players:GetPlayers()) do
             if player ~= LocalPlayer then
                 local char = player.Character
                 if char then
-                    -- Crear billboard gui si no existe
-                    local bg = char:FindFirstChild("ModESP")
+                    local bg = char:FindFirstChild("TrakaESP")
                     if not bg then
                         bg = Instance.new("BillboardGui")
-                        bg.Name = "ModESP"
+                        bg.Name = "TrakaESP"
                         bg.AlwaysOnTop = true
-                        bg.Size = UDim2.new(0, 100, 0, 20)
+                        bg.Size = UDim2.new(0, 120, 0, 25)
                         bg.Adornee = char.Head
                         
                         local label = Instance.new("TextLabel")
                         label.Size = UDim2.new(1, 0, 1, 0)
-                        label.Text = player.Name .. " | HP: ???"
-                        label.TextColor3 = Color3.fromRGB(255, 0, 0)
+                        label.Text = player.Name
+                        label.TextColor3 = Color3.fromRGB(255, 50, 50)
                         label.BackgroundTransparency = 1
-                        label.Font = Enum.Font.SourceSansBold
+                        label.Font = Enum.Font.GothicBold
                         label.TextSize = 14
                         label.Parent = bg
                         bg.Parent = player.Character
                     else
-                        -- Actualizar texto (simulado, ya que leer HP real requiere más código complejo)
                         local label = bg:FindFirstChild("TextLabel")
                         if label then
                             label.Text = player.Name
@@ -188,4 +189,4 @@ RunService.RenderStepped:Connect(function()
     end
 end)
 
-print("✅ Menú cargado. Usa el botón '-' para minimizar.")
+print("✅ Menú cargado correctamente. Si no ves el menú, intenta recargar el juego.")
