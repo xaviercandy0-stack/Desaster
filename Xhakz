@@ -1,4 +1,5 @@
 -- CXS PANEL v1.5.0 — MULTI-PLATFORM, TUTORIAL, ANTI-REC, BEHIND ARROWS
+-- (drag/clamp fix applied in the last section)
 local Players           = game:GetService("Players")
 local UserInputService  = game:GetService("UserInputService")
 local TweenService      = game:GetService("TweenService")
@@ -1135,35 +1136,117 @@ tutBtn.Activated:Connect(function()
     showTutorialStep()
 end)
 
------------------------------------------------------------------ drag / minimize / close
-local dragging, dragInput, dragStart, startPos
-local function startDrag(input)
-    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
-        dragging = true; dragStart = input.Position; startPos = root.Position
-        input.Changed:Connect(function() if input.UserInputState==Enum.UserInputState.End then dragging=false end end)
+----------------------------------------------------------------- drag / clamp / minimize / close  (FIXED)
+
+local function viewport()
+    local cam = workspace.CurrentCamera
+    return cam and cam.ViewportSize or Vector2.new(900, 650)
+end
+
+-- keeps the window reachable: header can never leave the top / bottom / sides,
+-- and if the window is taller than the screen you can still scroll it up to see the bottom
+local function clampRoot()
+    if not root.Parent then return end
+    local vs = viewport()
+    local sz, pos = root.AbsoluteSize, root.AbsolutePosition
+    local headerH = 58 * scale.Scale
+    local keepX = 80
+    local nx = math.clamp(pos.X, -(sz.X - keepX), vs.X - keepX)
+    local ny = math.clamp(pos.Y, math.min(0, vs.Y - sz.Y), vs.Y - headerH)
+    local dx, dy = nx - pos.X, ny - pos.Y
+    if dx ~= 0 or dy ~= 0 then
+        local s = scale.Scale
+        root.Position = UDim2.new(
+            root.Position.X.Scale, root.Position.X.Offset + dx / s,
+            root.Position.Y.Scale, root.Position.Y.Offset + dy / s
+        )
     end
 end
-track(header.InputBegan:Connect(startDrag))
-track(sidebar.InputBegan:Connect(startDrag))
-track(footer.InputBegan:Connect(startDrag))
-track(header.InputChanged:Connect(function(input)
-    if input.UserInputType==Enum.UserInputType.MouseMovement or input.UserInputType==Enum.UserInputType.Touch then dragInput=input end
-end))
+
+-- drag
+local dragging, dragObj, dragStart, startPos, moved = false, nil, nil, nil, false
+local DRAG_THRESHOLD = 6
+
+local function beginDrag(input)
+    if input.UserInputType ~= Enum.UserInputType.MouseButton1
+        and input.UserInputType ~= Enum.UserInputType.Touch then return end
+    if dragging and dragObj == input then return end
+    dragging = true
+    moved = false
+    dragObj = input
+    dragStart = input.Position
+    startPos = root.Position
+    input.Changed:Connect(function()
+        if input.UserInputState == Enum.UserInputState.End then
+            dragging = false
+            dragObj = nil
+        end
+    end)
+end
+for _, g in ipairs({header, sidebar, footer, profile}) do
+    track(g.InputBegan:Connect(beginDrag))
+end
+
 track(UserInputService.InputChanged:Connect(function(input)
-    if dragging and input==dragInput then
-        local delta = input.Position - dragStart
-        root.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset+delta.X*PLAT.dragSens, startPos.Y.Scale, startPos.Y.Offset+delta.Y*PLAT.dragSens)
+    if not dragging or not dragObj then return end
+    local isMouse = dragObj.UserInputType == Enum.UserInputType.MouseButton1
+        and input.UserInputType == Enum.UserInputType.MouseMovement
+    local isTouch = dragObj.UserInputType == Enum.UserInputType.Touch and input == dragObj
+    if not (isMouse or isTouch) then return end
+    local delta = input.Position - dragStart
+    if not moved then
+        if delta.Magnitude < DRAG_THRESHOLD then return end
+        moved = true
     end
+    local s = scale.Scale -- offsets live inside UIScale, so divide to follow the finger 1:1
+    root.Position = UDim2.new(
+        startPos.X.Scale, startPos.X.Offset + delta.X / s,
+        startPos.Y.Scale, startPos.Y.Offset + delta.Y / s
+    )
+    clampRoot()
 end))
 
+if camera then
+    track(camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+        task.defer(clampRoot)
+    end))
+end
+
+-- floating recenter button (lives in its own gui, always reachable)
+local recenter = make("TextButton", {
+    AnchorPoint = Vector2.new(0, 0.5),
+    Position = UDim2.new(0, 6, 0.35, 0),
+    Size = UDim2.fromOffset(40, 40),
+    BackgroundColor3 = C.red,
+    BackgroundTransparency = 0.2,
+    Text = "CXS",
+    TextColor3 = Color3.new(1, 1, 1),
+    TextSize = 11,
+    Font = Enum.Font.GothamBold,
+    AutoButtonColor = false
+}, touchGui)
+round(recenter, 20)
+outline(recenter, C.redDark, 2, 0)
+recenter.Activated:Connect(function()
+    root.Position = UDim2.fromScale(0.5, 0.5)
+    task.defer(clampRoot)
+end)
+
+-- minimize: root is center-anchored, so shift it to keep the header exactly where it was
 local minimized = false
+local function setRootSize(w, h)
+    local oldH = root.Size.Y.Offset
+    root.Size = UDim2.fromOffset(w, h)
+    root.Position = root.Position + UDim2.fromOffset(0, (h - oldH) / 2)
+    task.defer(clampRoot)
+end
 minimize.Activated:Connect(function()
     minimized = not minimized
     body.Visible = not minimized
     if minimized then
-        root.Size = UDim2.fromOffset(360,50)
+        setRootSize(360, 50)
     else
-        root.Size = UDim2.fromOffset(PLAT.baseW, PLAT.baseH)
+        setRootSize(PLAT.baseW, PLAT.baseH)
     end
     minimize.Text = minimized and "+" or "—"
 end)
@@ -1171,11 +1254,13 @@ end)
 close.Activated:Connect(function() gui:Destroy() end)
 
 gui.Destroying:Connect(function()
-    for _,c in ipairs(conns) do pcall(function() c:Disconnect() end) end
-    for name,on in pairs(ToggleStates) do
+    for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+    for name, on in pairs(ToggleStates) do
         if on and FeatureHandlers[name] then pcall(FeatureHandlers[name], false) end
     end
-    for _,g in ipairs({touchGui,arrowGui}) do pcall(function() g:Destroy() end) end
+    for _, g in ipairs({touchGui, arrowGui}) do pcall(function() g:Destroy() end) end
     if tutorialGui then pcall(function() tutorialGui:Destroy() end) end
     if platformEvent then pcall(function() platformEvent:Destroy() end) end
 end)
+
+task.defer(clampRoot)
