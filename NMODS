@@ -1,0 +1,1181 @@
+-- CXS PANEL v1.5.0 — MULTI-PLATFORM, TUTORIAL, ANTI-REC, BEHIND ARROWS
+local Players           = game:GetService("Players")
+local UserInputService  = game:GetService("UserInputService")
+local TweenService      = game:GetService("TweenService")
+local RunService        = game:GetService("RunService")
+local VirtualUser       = game:GetService("VirtualUser")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local player = Players.LocalPlayer
+
+local uiParent
+pcall(function() if typeof(gethui) == "function" then uiParent = gethui() end end)
+if not uiParent then pcall(function() uiParent = game:GetService("CoreGui") end) end
+if not uiParent then uiParent = player:WaitForChild("PlayerGui") end
+
+for _, n in ipairs({"CXS_PANEL_VISUAL","CXS_TOUCH","CXS_ARROWS","CXS_PLATFORM","CXS_TUTORIAL"}) do
+    local o = uiParent:FindFirstChild(n)
+    if o then o:Destroy() end
+end
+
+local C = {
+    bg=Color3.fromRGB(34,34,37), panel=Color3.fromRGB(40,39,42), card=Color3.fromRGB(38,37,40),
+    key=Color3.fromRGB(46,45,49), lip=Color3.fromRGB(12,12,14),
+    red=Color3.fromRGB(220,38,48), redLip=Color3.fromRGB(105,18,24), redDark=Color3.fromRGB(105,25,31),
+    text=Color3.fromRGB(242,239,239), muted=Color3.fromRGB(158,151,153),
+    line=Color3.fromRGB(65,43,46), off=Color3.fromRGB(62,59,61),
+    yellow=Color3.fromRGB(255,201,54),
+    green=Color3.fromRGB(60,200,90),
+}
+
+local conns = {}
+local function track(c) conns[#conns+1]=c return c end
+local function make(class, props, parent)
+    local o = Instance.new(class)
+    for k,v in pairs(props or {}) do o[k]=v end
+    o.Parent = parent
+    return o
+end
+local function round(o,r) return make("UICorner",{CornerRadius=UDim.new(0,r or 8)},o) end
+local function outline(o,c,t,tr) return make("UIStroke",{Color=c or C.line,Thickness=t or 1,Transparency=tr or 0,ApplyStrokeMode=Enum.ApplyStrokeMode.Border},o) end
+local function gradient(o,a,b) return make("UIGradient",{Color=ColorSequence.new(Color3.fromRGB(a,a,a),Color3.fromRGB(b,b,b)),Rotation=90},o) end
+local function bevel(o,tr)
+    local s = make("UIStroke",{Color=Color3.new(1,1,1),Thickness=1,Transparency=tr or 0.78,ApplyStrokeMode=Enum.ApplyStrokeMode.Border},o)
+    make("UIGradient",{Color=ColorSequence.new(Color3.new(1,1,1),Color3.fromRGB(30,30,30)),Rotation=90},s)
+    return s
+end
+local function text(p,v,s,c,pos,dim,b,xa)
+    return make("TextLabel",{BackgroundTransparency=1,Text=v,TextColor3=c or C.text,TextSize=s or 14,Font=b==false and Enum.Font.Gotham or Enum.Font.GothamBold,TextXAlignment=xa or Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Center,Position=pos or UDim2.new(),Size=dim or UDim2.new(1,0,0,24),TextTruncate=Enum.TextTruncate.AtEnd},p)
+end
+local function text3d(p,v,s,c,d,pos,dim,dp,b,xa)
+    dp=dp or 2
+    text(p,v,s,d,pos+UDim2.fromOffset(dp,dp),dim,b,xa)
+    return text(p,v,s,c,pos,dim,b,xa)
+end
+
+local LIP = 4
+local function button3d(parent, cfg)
+    local radius = cfg.Radius or 7
+    local wrap = make("Frame",{Name=cfg.Name or "B",BackgroundTransparency=1,Position=cfg.Position or UDim2.new(),Size=cfg.Size or UDim2.new(1,0,0,34),LayoutOrder=cfg.LayoutOrder or 0},parent)
+    local lip = make("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3=cfg.Lip or C.lip,BorderSizePixel=0},wrap)
+    round(lip, radius)
+    local face = make("TextButton",{Size=UDim2.new(1,0,1,-LIP),BackgroundColor3=cfg.Color or C.key,Text=cfg.Text or "",TextColor3=cfg.TextColor or C.muted,TextSize=cfg.TextSize or 12,Font=Enum.Font.GothamBold,TextXAlignment=cfg.XAlign or Enum.TextXAlignment.Center,AutoButtonColor=false},wrap)
+    round(face, radius); bevel(face)
+    if cfg.PadLeft then make("UIPadding",{PaddingLeft=UDim.new(0,cfg.PadLeft)},face) end
+    local info = TweenInfo.new(0.07)
+    local function setDown(d) TweenService:Create(face,info,{Position=d and UDim2.fromOffset(0,LIP-1) or UDim2.new()}):Play() end
+    face.InputBegan:Connect(function(i)
+        if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then
+            setDown(true)
+            i.Changed:Connect(function() if i.UserInputState==Enum.UserInputState.End then setDown(false) end end)
+        end
+    end)
+    return wrap, face, lip
+end
+
+----------------------------------------------------------------- persistence
+local function loadFile(name)
+    local ok, v = pcall(function()
+        if readfile and isfile and isfile(name) then return readfile(name) end
+    end)
+    if ok then return v end
+end
+local function saveFile(name, data)
+    pcall(function() if writefile then writefile(name, data) end end)
+end
+local TUTORIAL_DONE = loadFile("CXS_tutorial.txt") == "done"
+local SAVED_PLATFORM = loadFile("CXS_platform.txt")
+
+----------------------------------------------------------------- PLATFORM SELECTOR
+local PLATFORM = SAVED_PLATFORM
+local platformEvent = Instance.new("BindableEvent")
+
+if not PLATFORM then
+    local selGui = make("ScreenGui",{Name="CXS_PLATFORM",ResetOnSpawn=false,IgnoreGuiInset=true,ZIndexBehavior=Enum.ZIndexBehavior.Sibling},uiParent)
+    local bg = make("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.fromRGB(15,15,18),BackgroundTransparency=0.15,BorderSizePixel=0},selGui)
+    local title = text(bg,"SELECT YOUR PLATFORM",22,C.text,UDim2.new(0.5,-200,0,80),UDim2.fromOffset(400,40),true,Enum.TextXAlignment.Center)
+    local sub = text(bg,"This will configure the panel layout for your device",12,C.muted,UDim2.new(0.5,-250,0,120),UDim2.fromOffset(500,24),false,Enum.TextXAlignment.Center)
+
+    local row = make("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.55),Size=UDim2.fromOffset(720,220),BackgroundTransparency=1},bg)
+    make("UIListLayout",{FillDirection=Enum.FillDirection.Horizontal,HorizontalAlignment=Enum.HorizontalAlignment.Center,VerticalAlignment=Enum.VerticalAlignment.Center,Padding=UDim.new(0,24),SortOrder=Enum.SortOrder.LayoutOrder},row)
+
+    local function platformBtn(label, icon, value, color)
+        local wrap = make("Frame",{Size=UDim2.fromOffset(200,200),BackgroundTransparency=1,LayoutOrder=1},row)
+        local lip = make("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.fromRGB(10,10,12),BorderSizePixel=0},wrap)
+        round(lip,14)
+        local face = make("TextButton",{Size=UDim2.new(1,0,1,-6),BackgroundColor3=color,Text="",AutoButtonColor=false,BorderSizePixel=0},wrap)
+        round(face,14); bevel(face)
+        local ic = text(face,icon,64,C.text,UDim2.new(0,0,0,30),UDim2.new(1,0,0,80),true,Enum.TextXAlignment.Center)
+        local lb = text(face,label,18,C.text,UDim2.new(0,0,1,-60),UDim2.new(1,0,0,40),true,Enum.TextXAlignment.Center)
+        face.InputBegan:Connect(function(i)
+            if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then
+                TweenService:Create(face,TweenInfo.new(0.12),{BackgroundColor3=C.red}):Play()
+                PLATFORM = value
+                saveFile("CXS_platform.txt", value)
+                task.wait(0.18)
+                selGui:Destroy()
+                platformEvent:Fire()
+            end
+        end)
+    end
+
+    platformBtn("PC","💻","PC",Color3.fromRGB(60,70,90))
+    platformBtn("IPHONE","📱","IPHONE",Color3.fromRGB(80,60,80))
+    platformBtn("ANDROID","🤖","ANDROID",Color3.fromRGB(60,90,60))
+
+    platformEvent.Event:Wait()
+end
+
+----------------------------------------------------------------- platform config
+local PLAT = {baseW=860, baseH=590, scaleMax=1, flySpeed=60, dragSens=1}
+if PLATFORM == "PC" then
+    PLAT = {baseW=860, baseH=590, scaleMax=1, flySpeed=60, dragSens=1}
+elseif PLATFORM == "IPHONE" then
+    PLAT = {baseW=620, baseH=520, scaleMax=1, flySpeed=50, dragSens=0.85}
+elseif PLATFORM == "ANDROID" then
+    PLAT = {baseW=700, baseH=560, scaleMax=1, flySpeed=55, dragSens=0.9}
+end
+
+----------------------------------------------------------------- state
+local ToggleStates = {}
+local ToggleVisuals = {}
+local FeatureHandlers = {}
+local ActionFeatures = {
+    ["Reset Character"]=true,["Dash"]=true,["Save Position 1"]=true,["Save Position 2"]=true,
+    ["Saved Location 1"]=true,["Saved Location 2"]=true,
+}
+ToggleStates["Notifications"]=true
+local setToggle, refreshESPPreview, toast
+
+local function getHRP()
+    local ch = player.Character
+    return ch and ch:FindFirstChild("HumanoidRootPart"), ch and ch:FindFirstChildOfClass("Humanoid")
+end
+
+----------------------------------------------------------------- GUI
+local gui = make("ScreenGui",{Name="CXS_PANEL_VISUAL",ResetOnSpawn=false,IgnoreGuiInset=true,ZIndexBehavior=Enum.ZIndexBehavior.Sibling},uiParent)
+local touchGui = make("ScreenGui",{Name="CXS_TOUCH",ResetOnSpawn=false,IgnoreGuiInset=true,ZIndexBehavior=Enum.ZIndexBehavior.Sibling},uiParent)
+local arrowGui = make("ScreenGui",{Name="CXS_ARROWS",ResetOnSpawn=false,IgnoreGuiInset=true,ZIndexBehavior=Enum.ZIndexBehavior.Sibling},uiParent)
+arrowGui.DisplayOrder = -1
+
+gui.Destroying:Connect(function()
+    for _,c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+end)
+
+local scale = make("UIScale",{Scale=1},gui)
+local camera = workspace.CurrentCamera
+local function updateScale()
+    local v = camera and camera.ViewportSize or Vector2.new(900,650)
+    scale.Scale = math.clamp(math.min(v.X/(PLAT.baseW+80), v.Y/(PLAT.baseH+80)), 0.55, PLAT.scaleMax)
+end
+updateScale()
+if camera then track(camera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)) end
+
+local root = make("Frame",{Name="Root",AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(PLAT.baseW,PLAT.baseH),BackgroundTransparency=1},gui)
+local sh1 = make("Frame",{Position=UDim2.new(0,-8,0,4),Size=UDim2.new(1,16,1,16),BackgroundColor3=Color3.new(0,0,0),BackgroundTransparency=0.86,BorderSizePixel=0},root); round(sh1,20)
+local sh2 = make("Frame",{Position=UDim2.new(0,-3,0,7),Size=UDim2.new(1,6,1,8),BackgroundColor3=Color3.new(0,0,0),BackgroundTransparency=0.6,BorderSizePixel=0},root); round(sh2,15)
+
+local main = make("Frame",{Name="Main",Size=UDim2.fromScale(1,1),BackgroundColor3=C.bg,BorderSizePixel=0,ClipsDescendants=true},root)
+round(main,13); outline(main,C.red,1.5); gradient(main,255,185)
+
+local header = make("Frame",{Size=UDim2.new(1,0,0,58),BackgroundColor3=Color3.fromRGB(34,34,38),BorderSizePixel=0},main)
+gradient(header,255,150)
+make("Frame",{Position=UDim2.new(0,0,1,-2),Size=UDim2.new(1,0,0,2),BackgroundColor3=C.red,BorderSizePixel=0},header)
+make("Frame",{Size=UDim2.new(1,0,0,1),BackgroundColor3=Color3.new(1,1,1),BackgroundTransparency=0.88,BorderSizePixel=0},header)
+text3d(header,"CXS",27,C.red,C.redDark,UDim2.fromOffset(18,7),UDim2.fromOffset(64,42),2)
+text3d(header,"PANEL  |  MOD MENU",17,C.text,Color3.fromRGB(8,8,10),UDim2.fromOffset(82,9),UDim2.fromOffset(280,38),1)
+
+-- tutorial button
+local tutBtn = make("TextButton",{Position=UDim2.fromOffset(18+54+240,14),Size=UDim2.fromOffset(96,30),BackgroundColor3=C.green,Text="TUTORIAL",TextColor3=Color3.new(1,1,1),TextSize=12,Font=Enum.Font.GothamBold,AutoButtonColor=false},header)
+round(tutBtn,7); bevel(tutBtn)
+if TUTORIAL_DONE then tutBtn.Visible = false end
+
+text(header,"v1.5.0  •  "..PLATFORM,10,C.muted,UDim2.new(1,-270,0,10),UDim2.fromOffset(175,34),true,Enum.TextXAlignment.Right)
+
+local function headerButton(caption,x,color)
+    local _,face = button3d(header,{Position=UDim2.new(1,x,0,11),Size=UDim2.fromOffset(34,34),Text=caption,TextSize=17,TextColor=color or C.text,Color=C.key,Radius=7})
+    return face
+end
+local minimize = headerButton("—",-83)
+local close = headerButton("×",-43,C.red)
+
+local body = make("Frame",{Position=UDim2.fromOffset(12,70),Size=UDim2.new(1,-24,1,-82),BackgroundTransparency=1},main)
+
+local function panelBox(parent,pos,size)
+    local shadow = make("Frame",{Position=pos+UDim2.fromOffset(0,4),Size=size,BackgroundColor3=Color3.new(0,0,0),BackgroundTransparency=0.45,BorderSizePixel=0},parent); round(shadow,10)
+    local box = make("Frame",{Position=pos,Size=size,BackgroundColor3=C.panel,BorderSizePixel=0},parent)
+    round(box,10); bevel(box); gradient(box,255,185)
+    return box
+end
+local sidebar = panelBox(body,UDim2.new(),UDim2.new(0,190,1,-4))
+local content = panelBox(body,UDim2.fromOffset(202,0),UDim2.new(1,-202,1,-4))
+
+local profile = make("Frame",{Position=UDim2.fromOffset(10,10),Size=UDim2.new(1,-20,0,112),BackgroundColor3=C.card,BorderSizePixel=0},sidebar)
+round(profile,9); bevel(profile); gradient(profile,190,255)
+local avatar = make("ImageLabel",{Position=UDim2.fromOffset(10,12),Size=UDim2.fromOffset(58,58),BackgroundColor3=C.bg,Image="",ScaleType=Enum.ScaleType.Crop},profile)
+round(avatar,10); outline(avatar,C.red,1.5,0.35)
+task.spawn(function()
+    local ok,image = pcall(function() return Players:GetUserThumbnailAsync(player.UserId,Enum.ThumbnailType.AvatarBust,Enum.ThumbnailSize.Size150x150) end)
+    if ok and avatar.Parent then avatar.Image = image end
+end)
+text(profile,player.DisplayName,13,C.text,UDim2.fromOffset(78,10),UDim2.new(1,-86,0,23))
+text(profile,"@"..player.Name,10,C.muted,UDim2.fromOffset(78,32),UDim2.new(1,-86,0,20),false)
+text(profile,"ACCOUNT",9,C.red,UDim2.fromOffset(10,78),UDim2.fromOffset(55,16))
+text(profile,"Roblox profile",10,C.muted,UDim2.fromOffset(68,76),UDim2.new(1,-76,0,18),false)
+
+text(sidebar,"MAIN MENU",10,C.muted,UDim2.fromOffset(14,130),UDim2.new(1,-25,0,20))
+local nav = make("Frame",{Position=UDim2.fromOffset(9,152),Size=UDim2.new(1,-18,0,300),BackgroundTransparency=1},sidebar)
+make("UIListLayout",{Padding=UDim.new(0,4),SortOrder=Enum.SortOrder.LayoutOrder},nav)
+
+local pageNames = {"All","Player","Visuals","Combat","Movement","Teleports","Misc","Settings"}
+local navButtons = {}
+local pageHolder = make("Frame",{Position=UDim2.fromOffset(12,12),Size=UDim2.new(1,-24,1,-24),BackgroundTransparency=1},content)
+local currentPage, viewConn
+local function clearPage()
+    if viewConn then viewConn:Disconnect() viewConn=nil end
+    if currentPage then currentPage:Destroy() end
+    currentPage = make("Frame",{Size=UDim2.fromScale(1,1),BackgroundTransparency=1},pageHolder)
+end
+
+local function section(parent,titleText,x,y,w,h)
+    local shadow = make("Frame",{Position=UDim2.fromOffset(x,y+4),Size=UDim2.fromOffset(w,h),BackgroundColor3=Color3.new(0,0,0),BackgroundTransparency=0.45,BorderSizePixel=0},parent); round(shadow,9)
+    local box = make("Frame",{Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),BackgroundColor3=C.card,BorderSizePixel=0},parent)
+    round(box,9); bevel(box); gradient(box,255,170)
+    text(box,titleText,13,C.red,UDim2.fromOffset(13,7),UDim2.new(1,-26,0,24))
+    make("Frame",{Position=UDim2.fromOffset(13,35),Size=UDim2.new(1,-26,0,1),BackgroundColor3=Color3.fromRGB(10,10,12),BorderSizePixel=0},box)
+    make("Frame",{Position=UDim2.fromOffset(13,36),Size=UDim2.new(1,-26,0,1),BackgroundColor3=Color3.new(1,1,1),BackgroundTransparency=0.92,BorderSizePixel=0},box)
+    return box
+end
+
+toast = function(msg)
+    if not ToggleStates["Notifications"] then return end
+    local n = make("TextLabel",{AnchorPoint=Vector2.new(0.5,0),Position=UDim2.new(0.5,0,0,20),Size=UDim2.fromOffset(340,28),BackgroundColor3=C.panel,TextColor3=C.text,Font=Enum.Font.GothamBold,TextSize=11,Text="   "..msg,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=999},gui)
+    round(n,6); outline(n,C.red,1,0)
+    task.spawn(function()
+        task.wait(1.2)
+        TweenService:Create(n,TweenInfo.new(0.4),{BackgroundTransparency=1,TextTransparency=1}):Play()
+        task.wait(0.5)
+        if n then n:Destroy() end
+    end)
+end
+
+setToggle = function(name,on,skipHandler)
+    ToggleStates[name] = on
+    local list = ToggleVisuals[name]
+    if list then
+        for i=#list,1,-1 do
+            local e = list[i]
+            if e.valid and e.valid() then pcall(e.fn,on) else table.remove(list,i) end
+        end
+    end
+    if not skipHandler and FeatureHandlers[name] then pcall(FeatureHandlers[name],on) end
+    if ActionFeatures[name] and on then
+        task.delay(0.35,function() if ToggleStates[name] then setToggle(name,false,true) end end)
+    end
+    if ToggleStates["Notifications"] and not ActionFeatures[name] then
+        toast(name..(on and "   ON" or "   OFF"))
+    end
+end
+
+----------------------------------------------------------------- ARROWS (behind indicator)
+local arrowConns = {}
+local function stopArrows()
+    for _,c in ipairs(arrowConns) do pcall(function() c:Disconnect() end) end
+    arrowConns = {}
+    for _,c in ipairs(arrowGui:GetChildren()) do
+        if c:IsA("Frame") or c:IsA("TextLabel") then c:Destroy() end
+    end
+end
+local function startArrows()
+    if #arrowConns > 0 then return end
+    local arrowMap = {}
+    table.insert(arrowConns, RunService.RenderStepped:Connect(function()
+        local cam = workspace.CurrentCamera
+        if not cam then return end
+        local vs = cam.ViewportSize
+        local center = vs/2
+        local radius = math.min(vs.X, vs.Y)*0.38
+
+        for _,p in ipairs(Players:GetPlayers()) do
+            if p == player then continue end
+            local ch = p.Character
+            local head = ch and ch:FindFirstChild("Head")
+            local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+            if not (head and hum and hum.Health > 0) then
+                if arrowMap[p] then arrowMap[p].Visible = false end
+                continue
+            end
+            if not arrowMap[p] then
+                local a = make("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Size=UDim2.fromOffset(28,28),BackgroundColor3=C.red,BorderSizePixel=0,Visible=false,ZIndex=0},arrowGui)
+                round(a,14); outline(a,C.redDark,2,0)
+                local arrow = make("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(12,12),BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=0,Rotation=45},a)
+                round(arrow,2)
+                arrowMap[p] = a
+            end
+            local a = arrowMap[p]
+            local rel = cam.CFrame:PointToObjectSpace(head.Position)
+            local onScreen = math.abs(rel.X) < rel.Z * math.tan(math.rad(cam.FieldOfView/2)) * (vs.X/vs.Y)
+                            and rel.Y < rel.Z * math.tan(math.rad(cam.FieldOfView/2))
+                            and rel.Y > -rel.Z * math.tan(math.rad(cam.FieldOfView/2))
+                            and rel.Z > 0
+            if onScreen then
+                a.Visible = false
+            else
+                a.Visible = true
+                local dir
+                if rel.Z > 0 then
+                    dir = Vector2.new(rel.X, -rel.Y)
+                else
+                    dir = Vector2.new(-rel.X, rel.Y)
+                end
+                if dir.Magnitude < 0.001 then dir = Vector2.new(0,1) end
+                dir = dir.Unit
+                local pos = center + dir * radius
+                a.Position = UDim2.fromOffset(pos.X, pos.Y)
+                a.Rotation = math.deg(math.atan2(dir.Y, dir.X)) + 90
+            end
+        end
+    end))
+end
+
+----------------------------------------------------------------- ESP preview (3D with player skin)
+local ESPPreview = nil
+refreshESPPreview = function()
+    if not ESPPreview or not ESPPreview.stage or not ESPPreview.stage.Parent then return end
+    ESPPreview.glow.Visible = ToggleStates["ESP Players"]==true
+    ESPPreview.box.Visible = ToggleStates["ESP Boxes"]==true
+    ESPPreview.name.Visible = ToggleStates["Player Names"]==true
+    ESPPreview.healthBg.Visible = ToggleStates["Health Display"]==true
+    ESPPreview.healthFg.Visible = ToggleStates["Health Display"]==true
+    ESPPreview.tracer.Visible = ToggleStates["Tracers"]==true
+end
+
+local function addEspPreview(parent,x,y,w,h)
+    local box = section(parent,"ESP PREVIEW 3D",x,y,w,h)
+    local stage = make("Frame",{Position=UDim2.fromOffset(12,45),Size=UDim2.new(1,-24,1,-57),BackgroundColor3=Color3.fromRGB(26,26,29),BorderSizePixel=0,ClipsDescendants=true},box)
+    round(stage,7); gradient(stage,130,255); outline(stage,Color3.fromRGB(8,8,10),1,0.1)
+    local glow = make("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.48),Size=UDim2.fromScale(0.52,0.78),BackgroundColor3=C.red,BackgroundTransparency=0.82,BorderSizePixel=0},stage); round(glow,6)
+    local vp = make("ViewportFrame",{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Ambient=Color3.fromRGB(150,140,140),LightColor=Color3.fromRGB(255,240,240),LightDirection=Vector3.new(-1,-1.4,-1)},stage)
+    local world = make("WorldModel",{},vp)
+
+    local mannequin
+    local ok, model = pcall(function() return Players:CreateHumanoidModelFromUserId(player.UserId) end)
+    if ok and model then
+        for _,d in ipairs(model:GetDescendants()) do
+            if d:IsA("Humanoid") or d:IsA("Script") or d:IsA("LocalScript") then
+                d:Destroy()
+            elseif d:IsA("BasePart") then
+                d.Anchored = true; d.CanCollide = false
+            end
+        end
+        model.PrimaryPart = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChildWhichIsA("BasePart")
+        model.Parent = world
+        if model.PrimaryPart then model:PivotTo(CFrame.new(0,0,0)) end
+        mannequin = model
+    else
+        -- fallback to generic dummy
+        local fb = Instance.new("Model")
+        local function part(size,pos,color,shape,mat)
+            local p = Instance.new("Part"); p.Anchored=true; p.CanCollide=false
+            p.Size=size; p.Position=pos; p.Color=color; p.Material=mat or Enum.Material.SmoothPlastic
+            if shape then p.Shape=shape end; p.Parent=fb; return p
+        end
+        local torso = part(Vector3.new(2,2,1),Vector3.new(0,0.5,0),Color3.fromRGB(88,85,90))
+        part(Vector3.new(1.3,1.3,1.3),Vector3.new(0,2.3,0),Color3.fromRGB(140,134,138),Enum.PartType.Ball)
+        part(Vector3.new(0.85,2,0.85),Vector3.new(-1.45,0.5,0),Color3.fromRGB(58,56,60))
+        part(Vector3.new(0.85,2,0.85),Vector3.new(1.45,0.5,0),Color3.fromRGB(58,56,60))
+        part(Vector3.new(0.9,2,0.9),Vector3.new(-0.5,-1.5,0),Color3.fromRGB(58,56,60))
+        part(Vector3.new(0.9,2,0.9),Vector3.new(0.5,-1.5,0),Color3.fromRGB(58,56,60))
+        fb.PrimaryPart = torso; fb.Parent = world
+        mannequin = fb
+    end
+
+    local base = Instance.new("Part"); base.Anchored=true; base.CanCollide=false
+    base.Shape=Enum.PartType.Cylinder; base.Size=Vector3.new(0.25,4.6,4.6)
+    base.CFrame=CFrame.new(0,-3,0)*CFrame.Angles(0,0,math.rad(90))
+    base.Color=Color3.fromRGB(34,33,36); base.Parent=world
+    local ring = Instance.new("Part"); ring.Anchored=true; ring.CanCollide=false
+    ring.Shape=Enum.PartType.Cylinder; ring.Size=Vector3.new(0.12,4.8,4.8)
+    ring.CFrame=CFrame.new(0,-3.15,0)*CFrame.Angles(0,0,math.rad(90))
+    ring.Color=C.red; ring.Material=Enum.Material.Neon; ring.Parent=world
+
+    local cam = Instance.new("Camera"); cam.FieldOfView=40; cam.Parent=vp; vp.CurrentCamera=cam
+    local function fit()
+        local s = vp.AbsoluteSize
+        if s.Y <= 0 then return end
+        local aspect = s.X/s.Y
+        local t = math.tan(math.rad(cam.FieldOfView/2))
+        local d = math.max(8.2/(2*t), 5.2/(aspect*2*t))
+        cam.CFrame = CFrame.lookAt(Vector3.new(0,1.6,d),Vector3.new(0,0.1,0))
+    end
+    fit()
+    vp:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+    if viewConn then viewConn:Disconnect() end
+    local t0 = os.clock()
+    viewConn = RunService.RenderStepped:Connect(function()
+        local a = (os.clock()-t0)*0.9
+        if mannequin and mannequin.PrimaryPart then
+            mannequin:PivotTo(CFrame.new(0,0,0)*CFrame.Angles(0,a,0))
+        end
+    end)
+
+    local frame = make("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.46),Size=UDim2.fromScale(0.62,0.74),BackgroundTransparency=1,BorderSizePixel=0},stage)
+    outline(frame,C.red,2)
+    local nameLbl = text(stage,"PLAYER",10,C.red,UDim2.new(0,0,0,4),UDim2.new(1,0,0,14),true,Enum.TextXAlignment.Center)
+    local healthBg = make("Frame",{AnchorPoint=Vector2.new(0,0.5),Position=UDim2.new(0.81,0,0.46,0),Size=UDim2.fromOffset(4,100),BackgroundColor3=Color3.fromRGB(20,20,22),BorderSizePixel=0},stage); round(healthBg,2)
+    local healthFg = make("Frame",{AnchorPoint=Vector2.new(0,1),Position=UDim2.new(0,0,1,0),Size=UDim2.fromScale(1,0.85),BackgroundColor3=Color3.fromRGB(80,220,100),BorderSizePixel=0},healthBg); round(healthFg,2)
+    local tracer = make("Frame",{AnchorPoint=Vector2.new(0.5,1),Position=UDim2.fromScale(0.5,1),Size=UDim2.fromOffset(2,40),BackgroundColor3=C.red,BackgroundTransparency=0.35,BorderSizePixel=0},stage)
+    ESPPreview = {stage=stage,glow=glow,box=frame,name=nameLbl,healthBg=healthBg,healthFg=healthFg,tracer=tracer}
+    stage.Destroying:Connect(function() if ESPPreview and ESPPreview.stage==stage then ESPPreview=nil end end)
+    refreshESPPreview()
+    return box
+end
+
+----------------------------------------------------------------- toggles
+local SwitchRefs = {} -- [name] = {trk, stroke} for tutorial
+local function fakeToggle(parent,caption,x,y,width)
+    text(parent,caption,11,C.text,UDim2.fromOffset(x,y),UDim2.fromOffset(width-48,27),false)
+    local trk = make("TextButton",{Position=UDim2.fromOffset(x+width-43,y+4),Size=UDim2.fromOffset(36,19),BackgroundColor3=C.off,BorderSizePixel=0,Text="",AutoButtonColor=false},parent)
+    round(trk,20); gradient(trk,140,255)
+    local trkStroke = outline(trk,Color3.fromRGB(10,10,12),1,0.1)
+    local knobShadow = make("Frame",{Position=UDim2.fromOffset(2,4),Size=UDim2.fromOffset(15,15),BackgroundColor3=Color3.new(0,0,0),BackgroundTransparency=0.5,BorderSizePixel=0},trk); round(knobShadow,20)
+    local knob = make("Frame",{Position=UDim2.fromOffset(2,2),Size=UDim2.fromOffset(15,15),BackgroundColor3=C.text,BorderSizePixel=0},trk); round(knob,20); gradient(knob,255,175); bevel(knob,0.5)
+
+    local function apply(on)
+        local info = TweenInfo.new(0.14,Enum.EasingStyle.Quad)
+        TweenService:Create(trk,info,{BackgroundColor3=on and C.red or C.off}):Play()
+        TweenService:Create(trkStroke,info,{Color=on and C.redDark or Color3.fromRGB(10,10,12)}):Play()
+        TweenService:Create(knob,info,{Position=on and UDim2.fromOffset(19,2) or UDim2.fromOffset(2,2)}):Play()
+        TweenService:Create(knobShadow,info,{Position=on and UDim2.fromOffset(19,4) or UDim2.fromOffset(2,4)}):Play()
+    end
+    apply(ToggleStates[caption]==true)
+    ToggleVisuals[caption] = ToggleVisuals[caption] or {}
+    table.insert(ToggleVisuals[caption],{fn=apply,valid=function() return trk.Parent~=nil end})
+    SwitchRefs[caption] = {trk=trk, stroke=trkStroke}
+    trk.Activated:Connect(function() setToggle(caption, not ToggleStates[caption]) end)
+end
+
+local function featureCard(parent,titleText,entries,x,y,w,h)
+    local box = section(parent,titleText,x,y,w,h)
+    for i,entry in ipairs(entries) do
+        fakeToggle(box,entry,13,43+(i-1)*29,w-26)
+    end
+    return box
+end
+
+----------------------------------------------------------------- handlers
+local godConn, ncConn, hbConn, aimConn, afkConn, perfConn
+local hbCache, targetHL, aimbotTarget, acTask, flyConn, flyRefs, staminaConn
+local deadTargets = {}
+local behindArrowsOn = false
+local antiRecOn = false
+
+local function isKnocked(ch, hum)
+    if not hum then return true end
+    if hum.Health <= 0 then return true end
+    if hum.PlatformStand then return true end
+    if ch then
+        if ch:GetAttribute("Knocked") then return true end
+        if ch:GetAttribute("Ragdoll") then return true end
+        if ch:GetAttribute("Downed") then return true end
+    end
+    return false
+end
+
+local function chooseTarget()
+    local cam = workspace.CurrentCamera
+    if not cam then return nil end
+    local center = cam.ViewportSize/2
+    local ignoreKnocked = ToggleStates["Ignore Knocked"] == true
+    local now = os.clock()
+    local best, bestDist = nil, math.huge
+    for _,p in ipairs(Players:GetPlayers()) do
+        if p == player then continue end
+        if deadTargets[p] and deadTargets[p] > now then continue end
+        local ch = p.Character
+        local head = ch and ch:FindFirstChild("Head")
+        local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+        if not (head and hum and hum.Health > 0) then continue end
+        if ignoreKnocked and isKnocked(ch, hum) then continue end
+        local sp, onS = cam:WorldToViewportPoint(head.Position)
+        if onS then
+            local d = (Vector2.new(sp.X,sp.Y)-center).Magnitude
+            if d < bestDist and d < 450 then
+                local rp = RaycastParams.new()
+                rp.FilterType = Enum.RaycastFilterType.Exclude
+                rp.FilterDescendantsInstances = {player.Character, cam}
+                local hit = workspace:Raycast(cam.CFrame.Position, head.Position-cam.CFrame.Position, rp)
+                if not hit or hit.Instance:IsDescendantOf(ch) then
+                    bestDist = d; best = p
+                end
+            end
+        end
+    end
+    return best
+end
+
+FeatureHandlers["Aimbot"] = function(on)
+    if on then
+        if aimConn then aimConn:Disconnect() end
+        aimConn = RunService.RenderStepped:Connect(function()
+            local cam = workspace.CurrentCamera
+            if not cam then return end
+            local now = os.clock()
+            -- mark dead targets
+            for _,p in ipairs(Players:GetPlayers()) do
+                if p == player then continue end
+                local ch = p.Character
+                local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+                if not hum or hum.Health <= 0 then
+                    if not deadTargets[p] then deadTargets[p] = now + 2 end
+                end
+            end
+            -- if current target died, drop
+            if aimbotTarget then
+                local ch = aimbotTarget.Character
+                local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+                if not hum or hum.Health <= 0 then
+                    deadTargets[aimbotTarget] = now + 2
+                    aimbotTarget = nil
+                end
+            end
+            if not aimbotTarget then aimbotTarget = chooseTarget() end
+            if aimbotTarget and aimbotTarget.Character then
+                local head = aimbotTarget.Character:FindFirstChild("Head")
+                if head then
+                    cam.CFrame = cam.CFrame:Lerp(CFrame.new(cam.CFrame.Position, head.Position), 0.35)
+                end
+                if ToggleStates["Target Marker"] then
+                    if not targetHL or targetHL.Adornee ~= aimbotTarget.Character then
+                        if targetHL then targetHL:Destroy() end
+                        local hl = Instance.new("Highlight")
+                        hl.FillColor=C.red; hl.FillTransparency=0.6; hl.OutlineColor=C.red
+                        hl.Adornee = aimbotTarget.Character; hl.Parent = aimbotTarget.Character
+                        targetHL = hl
+                    end
+                end
+            elseif targetHL then
+                targetHL:Destroy(); targetHL = nil
+            end
+        end)
+    else
+        if aimConn then aimConn:Disconnect(); aimConn=nil end
+        aimbotTarget = nil
+        if targetHL then targetHL:Destroy(); targetHL=nil end
+    end
+end
+
+FeatureHandlers["Target Marker"] = function(on)
+    if not on and targetHL then targetHL:Destroy(); targetHL=nil end
+end
+
+-- ESP
+local espObjects, espConn, espWasOn = {}, nil, false
+local ESP_TOGGLES = {"ESP Players","ESP Boxes","Tracers","Player Names","Health Display"}
+local function anyESPOn() for _,n in ipairs(ESP_TOGGLES) do if ToggleStates[n] then return true end end; return false end
+local function removeESPFor(p)
+    local o = espObjects[p]
+    if o then
+        if o.bb then pcall(function() o.bb:Destroy() end) end
+        if o.tracer then pcall(function() o.tracer:Destroy() end) end
+        espObjects[p] = nil
+    end
+end
+local function createESPFor(p)
+    local ch = p.Character
+    if not ch then return nil end
+    local bb = Instance.new("BillboardGui")
+    bb.Name="CXS_ESP"; bb.Adornee=ch; bb.AlwaysOnTop=true; bb.LightInfluence=0; bb.MaxDistance=1000
+    bb.Size=UDim2.fromScale(3.2,5.8); bb.StudsOffsetWorldSpace=Vector3.new(0,1.2,0)
+    bb.Parent = ch
+    local fill = Instance.new("Frame")
+    fill.Name="Fill"; fill.BackgroundColor3=C.red; fill.BackgroundTransparency=0.85
+    fill.Size=UDim2.fromScale(1,1); fill.BorderSizePixel=0; fill.Visible=false; fill.Parent=bb
+    local box = Instance.new("Frame")
+    box.Name="Box"; box.BackgroundTransparency=1; box.Size=UDim2.fromScale(1,1); box.Visible=false; box.Parent=bb
+    local stroke = Instance.new("UIStroke")
+    stroke.Color=C.red; stroke.Thickness=2; stroke.ApplyStrokeMode=Enum.ApplyStrokeMode.Border; stroke.Parent=box
+    local name = Instance.new("TextLabel")
+    name.Name="Name"; name.BackgroundTransparency=1; name.Text=p.Name; name.TextColor3=C.red
+    name.TextSize=14; name.Font=Enum.Font.GothamBold; name.TextStrokeTransparency=0.4
+    name.Size=UDim2.new(1,0,0,22); name.Position=UDim2.new(0,0,-0.12,0)
+    name.TextXAlignment=Enum.TextXAlignment.Center; name.Visible=false; name.Parent=bb
+    local hpBg = Instance.new("Frame")
+    hpBg.Name="HpBg"; hpBg.BackgroundColor3=Color3.fromRGB(20,20,22); hpBg.BorderSizePixel=0
+    hpBg.Size=UDim2.new(0.06,0,1,0); hpBg.Position=UDim2.new(1.03,0,0,0); hpBg.Visible=false; hpBg.Parent=bb
+    local hpFill = Instance.new("Frame")
+    hpFill.Name="HpFill"; hpFill.BackgroundColor3=Color3.fromRGB(80,220,100); hpFill.BorderSizePixel=0
+    hpFill.AnchorPoint=Vector2.new(0,1); hpFill.Position=UDim2.new(0,0,1,0); hpFill.Size=UDim2.fromScale(1,1); hpFill.Parent=hpBg
+    local tracer = Instance.new("Frame")
+    tracer.Name="CXS_Tracer_"..p.Name; tracer.BackgroundColor3=C.red; tracer.BorderSizePixel=0
+    tracer.AnchorPoint=Vector2.new(0.5,0.5); tracer.Size=UDim2.fromOffset(0,1); tracer.Visible=false; tracer.ZIndex=0
+    tracer.Parent=gui
+    return {bb=bb, fill=fill, box=box, name=name, hpBg=hpBg, hpFill=hpFill, tracer=tracer, adornee=ch}
+end
+local function stopESPLoop()
+    if espConn then espConn:Disconnect(); espConn=nil end
+    for p in pairs(espObjects) do removeESPFor(p) end
+    espObjects = {}
+end
+local function ensureESPLoop()
+    if espConn then return end
+    espConn = RunService.RenderStepped:Connect(function()
+        local cam = workspace.CurrentCamera
+        if not cam then return end
+        local showFill=Tg == nil and false or ToggleStates["ESP Players"]==true
+        showFill = ToggleStates["ESP Players"]==true
+        local showBoxes = ToggleStates["ESP Boxes"]==true
+        local showNames = ToggleStates["Player Names"]==true
+        local showHealth = ToggleStates["Health Display"]==true
+        local showTracer = ToggleStates["Tracers"]==true
+        local screenBottom = Vector2.new(cam.ViewportSize.X/2, cam.ViewportSize.Y)
+        for _,p in ipairs(Players:GetPlayers()) do
+            if p == player then continue end
+            local ch = p.Character
+            local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+            local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+            if not (ch and hum and hrp) then removeESPFor(p); continue end
+            local o = espObjects[p]
+            if not o or not o.bb.Parent or o.adornee ~= ch then
+                removeESPFor(p)
+                o = createESPFor(p)
+                if not o then continue end
+                espObjects[p] = o
+            end
+            o.fill.Visible = showFill
+            o.box.Visible = showBoxes
+            o.name.Visible = showNames
+            o.hpBg.Visible = showHealth
+            if showHealth then
+                local ratio = math.clamp(hum.Health/math.max(hum.MaxHealth,1),0,1)
+                o.hpFill.Size = UDim2.fromScale(1,ratio)
+                o.hpFill.BackgroundColor3 = Color3.fromRGB(80,220,100):Lerp(Color3.fromRGB(220,60,60),1-ratio)
+            end
+            if o.tracer then
+                if showTracer then
+                    local scr,onS = cam:WorldToViewportPoint(hrp.Position)
+                    if onS then
+                        local to = Vector2.new(scr.X,scr.Y)
+                        local delta = to - screenBottom
+                        local len = delta.Magnitude
+                        local ang = math.deg(math.atan2(delta.Y, delta.X))
+                        local mid = (screenBottom+to)/2
+                        o.tracer.Visible = true
+                        o.tracer.Position = UDim2.fromOffset(mid.X, mid.Y)
+                        o.tracer.Size = UDim2.fromOffset(len, 1)
+                        o.tracer.Rotation = ang
+                    else o.tracer.Visible = false end
+                else o.tracer.Visible = false end
+            end
+        end
+    end)
+end
+local function onESPChanged()
+    if anyESPOn() then ensureESPLoop() else stopESPLoop() end
+    refreshESPPreview()
+end
+
+FeatureHandlers["ESP Players"]=onESPChanged
+FeatureHandlers["ESP Boxes"]=onESPChanged
+FeatureHandlers["Tracers"]=onESPChanged
+FeatureHandlers["Player Names"]=onESPChanged
+FeatureHandlers["Health Display"]=onESPChanged
+FeatureHandlers["Behind Arrows"] = function(on)
+    behindArrowsOn = on
+    if on then startArrows() else stopArrows() end
+end
+
+FeatureHandlers["Hitbox Preview"] = function(on)
+    if on then
+        if hbConn then hbConn:Disconnect() end
+        hbConn = RunService.Heartbeat:Connect(function()
+            for _,p in ipairs(Players:GetPlayers()) do
+                if p == player then continue end
+                local ch = p.Character
+                if not ch then continue end
+                if not hbCache[p] or hbCache[p].Adornee ~= ch then
+                    if hbCache[p] then hbCache[p]:Destroy() end
+                    local hl = Instance.new("Highlight")
+                    hl.FillTransparency=1; hl.OutlineColor=C.red; hl.OutlineTransparency=0
+                    hl.Adornee=ch; hl.Parent=ch
+                    hbCache[p]=hl
+                end
+            end
+        end)
+    else
+        if hbConn then hbConn:Disconnect(); hbConn=nil end
+        for _,hl in pairs(hbCache) do pcall(function() hl:Destroy() end) end
+        hbCache = {}
+    end
+end
+
+FeatureHandlers["Auto Clicker"] = function(on)
+    if on then
+        acTask = task.spawn(function()
+            while ToggleStates["Auto Clicker"] do
+                pcall(function()
+                    if not aimbotTarget then return end
+                    local t = aimbotTarget
+                    local myTeam = player.Team
+                    local tTeam = t.Team
+                    if myTeam and tTeam and myTeam == tTeam then return end
+                    local cam = workspace.CurrentCamera
+                    if not cam then return end
+                    local head = t.Character and t.Character:FindFirstChild("Head")
+                    if not head then return end
+                    local sp, onS = cam:WorldToViewportPoint(head.Position)
+                    if not onS then return end
+                    VirtualUser:CaptureController()
+                    VirtualUser:ClickButton1(Vector2.new(sp.X, sp.Y))
+                end)
+                task.wait(0.1)
+            end
+            acTask = nil
+        end)
+    else
+        if acTask then task.cancel(acTask); acTask=nil end
+    end
+end
+
+FeatureHandlers["God Mode"] = function(on)
+    if on then
+        if godConn then godConn:Disconnect() end
+        godConn = RunService.Heartbeat:Connect(function()
+            local _,hum = getHRP()
+            if hum then
+                if hum.MaxHealth < 1e8 then hum.MaxHealth=1e8 end
+                if hum.Health < hum.MaxHealth then hum.Health=hum.MaxHealth end
+            end
+        end)
+    else
+        if godConn then godConn:Disconnect(); godConn=nil end
+    end
+end
+
+-- Infinite Stamina (multi-game)
+local staminaTargets = {}
+local SK = {"stamina","endurance","sprint","energy","fatigue"}
+local STAMINA_MAX = 100
+local function collectStamina()
+    staminaTargets = {}
+    local seen = {}
+    local function scan(r)
+        if not r then return end
+        local ok, d = pcall(function() return r:GetDescendants() end)
+        if not ok then return end
+        for _,x in ipairs(d) do
+            if seen[x] then continue end
+            seen[x]=true
+            local ok2, n = pcall(function() return x.Name:lower() end)
+            if not ok2 or not n then continue end
+            local m = false
+            for _,k in ipairs(SK) do if n:find(k,1,true) then m=true;break end end
+            if m then
+                if x:IsA("NumberValue") or x:IsA("IntValue") then
+                    table.insert(staminaTargets,{kind="number",obj=x})
+                elseif x:IsA("BoolValue") then
+                    table.insert(staminaTargets,{kind="bool",obj=x})
+                end
+            end
+        end
+    end
+    pcall(function() scan(player) end)
+    pcall(function() scan(player.Character) end)
+    pcall(function() scan(player.PlayerGui) end)
+    pcall(function() scan(ReplicatedStorage) end)
+    pcall(function()
+        for attrName, attrVal in pairs(player:GetAttributes()) do
+            local low = attrName:lower()
+            for _,k in ipairs(SK) do
+                if low:find(k,1,true) and type(attrVal)=="number" then
+                    table.insert(staminaTargets,{kind="attribute",name=attrName}); break
+                end
+            end
+        end
+    end)
+end
+FeatureHandlers["Infinite Stamina"] = function(on)
+    if on then
+        collectStamina()
+        local last = 0
+        staminaConn = RunService.Heartbeat:Connect(function()
+            if os.clock()-last > 3 then last=os.clock(); collectStamina() end
+            for i=#staminaTargets,1,-1 do
+                local t = staminaTargets[i]
+                pcall(function()
+                    if t.kind=="number" then
+                        if not t.obj.Parent then table.remove(staminaTargets,i); return end
+                        if t.obj.Value ~= STAMINA_MAX then t.obj.Value=STAMINA_MAX end
+                    elseif t.kind=="bool" then
+                        if not t.obj.Parent then table.remove(staminaTargets,i); return end
+                        if not t.obj.Value then t.obj.Value=true end
+                    elseif t.kind=="attribute" then
+                        player:SetAttribute(t.name, STAMINA_MAX)
+                    end
+                end)
+            end
+        end)
+    else
+        if staminaConn then staminaConn:Disconnect(); staminaConn=nil end
+        staminaTargets = {}
+    end
+end
+
+local function updateSpeed()
+    local _,hum = getHRP(); if not hum then return end
+    if ToggleStates["Speed Boost"] then hum.WalkSpeed=100
+    elseif ToggleStates["Walk Speed"] then hum.WalkSpeed=50
+    else hum.WalkSpeed=16 end
+end
+FeatureHandlers["Walk Speed"]=updateSpeed
+FeatureHandlers["Speed Boost"]=updateSpeed
+
+local function updateJump()
+    local _,hum = getHRP(); if not hum then return end
+    hum.UseJumpPower = true
+    if ToggleStates["High Jump"] then hum.JumpPower=150
+    elseif ToggleStates["Jump Power"] then hum.JumpPower=100
+    else hum.JumpPower=50 end
+end
+FeatureHandlers["Jump Power"]=updateJump
+FeatureHandlers["High Jump"]=updateJump
+
+FeatureHandlers["Fly"] = function(on)
+    if on then
+        local hrp = getHRP(); if not hrp then return end
+        local bv = Instance.new("BodyVelocity"); bv.Name="CXS_Fly"; bv.MaxForce=Vector3.new(1e5,1e5,1e5); bv.Velocity=Vector3.zero; bv.Parent=hrp
+        local bg = Instance.new("BodyGyro"); bg.Name="CXS_FlyGyro"; bg.MaxTorque=Vector3.new(1e5,1e5,1e5); bg.P=1500; bg.CFrame=hrp.CFrame; bg.Parent=hrp
+        local up,down = false,false
+        local function flyBtn(sym,yOff)
+            local b = make("TextButton",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.new(1,-70,0,yOff),Size=UDim2.fromOffset(60,60),BackgroundColor3=C.red,BackgroundTransparency=0.15,Text=sym,TextColor3=Color3.new(1,1,1),TextSize=26,Font=Enum.Font.GothamBold,AutoButtonColor=false},touchGui)
+            round(b,30); outline(b,C.redDark,2,0)
+            return b
+        end
+        local bUp = flyBtn("↑",110); local bDn = flyBtn("↓",185)
+        bUp.InputBegan:Connect(function(i) if i.UserInputType==Enum.UserInputType.Touch then up=true end end)
+        bUp.InputEnded:Connect(function(i) if i.UserInputType==Enum.UserInputType.Touch then up=false end end)
+        bDn.InputBegan:Connect(function(i) if i.UserInputType==Enum.UserInputType.Touch then down=true end end)
+        bDn.InputEnded:Connect(function(i) if i.UserInputType==Enum.UserInputType.Touch then down=false end end)
+        flyRefs = {bv=bv,bg=bg,btnUp=bUp,btnDn=bDn}
+        flyConn = RunService.RenderStepped:Connect(function()
+            local h,hu = getHRP()
+            if not h or not bv.Parent then if flyConn then flyConn:Disconnect(); flyConn=nil end; return end
+            local horiz = Vector3.zero
+            if hu and hu.MoveDirection.Magnitude > 0.05 then horiz = hu.MoveDirection.Unit * PLAT.flySpeed end
+            local v = 0; if up then v=v+1 end; if down then v=v-1 end
+            bv.Velocity = horiz + Vector3.new(0,v*PLAT.flySpeed,0)
+            local cam = workspace.CurrentCamera
+            if cam then bg.CFrame = cam.CFrame end
+        end)
+    else
+        if flyConn then flyConn:Disconnect(); flyConn=nil end
+        if flyRefs then for _,n in ipairs({"bv","bg","btnUp","btnDn"}) do if flyRefs[n] then flyRefs[n]:Destroy() end end; flyRefs=nil end
+    end
+end
+
+FeatureHandlers["No Clip"] = function(on)
+    if on then
+        if ncConn then ncConn:Disconnect() end
+        ncConn = RunService.Stepped:Connect(function()
+            local ch = player.Character; if not ch then return end
+            for _,p in ipairs(ch:GetDescendants()) do if p:IsA("BasePart") then p.CanCollide=false end end
+        end)
+    else
+        if ncConn then ncConn:Disconnect(); ncConn=nil end
+    end
+end
+
+FeatureHandlers["Reset Character"] = function()
+    local _,hum = getHRP(); if hum then hum.Health=0 end
+end
+FeatureHandlers["Dash"] = function()
+    local hrp = getHRP(); if not hrp then return end
+    local cam = workspace.CurrentCamera
+    local dir = cam and cam.CFrame.LookVector or hrp.CFrame.LookVector
+    dir = Vector3.new(dir.X,0,dir.Z)
+    if dir.Magnitude > 0 then hrp.AssemblyLinearVelocity = dir.Unit*150 end
+end
+local savedCF = {["1"]=nil,["2"]=nil}
+FeatureHandlers["Save Position 1"]=function() local h=getHRP(); if h then savedCF["1"]=h.CFrame; toast("Position 1 saved") end end
+FeatureHandlers["Save Position 2"]=function() local h=getHRP(); if h then savedCF["2"]=h.CFrame; toast("Position 2 saved") end end
+FeatureHandlers["Saved Location 1"]=function() local h=getHRP(); if h and savedCF["1"] then h.CFrame=savedCF["1"]; toast("Teleported to 1") end end
+FeatureHandlers["Saved Location 2"]=function() local h=getHRP(); if h and savedCF["2"] then h.CFrame=savedCF["2"]; toast("Teleported to 2") end end
+
+FeatureHandlers["Anti AFK"] = function(on)
+    if on then
+        if afkConn then afkConn:Disconnect() end
+        afkConn = player.Idled:Connect(function()
+            pcall(function() VirtualUser:CaptureController(); VirtualUser:ClickButton2(Vector2.new()) end)
+        end)
+    else if afkConn then afkConn:Disconnect(); afkConn=nil end end
+end
+
+local footerStatus
+FeatureHandlers["Performance Display"] = function(on)
+    if on then
+        if perfConn then perfConn:Disconnect() end
+        local f,e = 0,0
+        perfConn = RunService.RenderStepped:Connect(function(dt)
+            f=f+1; e=e+dt
+            if e>=1 then if footerStatus then footerStatus.Text="FPS "..f end; f=0; e=0 end
+        end)
+    else
+        if perfConn then perfConn:Disconnect(); perfConn=nil end
+        if footerStatus then footerStatus.Text = "N MODS" end
+    end
+end
+
+FeatureHandlers["Compact Mode"] = function(on)
+    root.Size = on and UDim2.fromOffset(PLAT.baseW*0.72, PLAT.baseH) or UDim2.fromOffset(PLAT.baseW, PLAT.baseH)
+end
+
+----------------------------------------------------------------- anti-recording
+local antiConns = {}
+local function hideAll()
+    gui.Enabled = false
+    touchGui.Enabled = false
+    arrowGui.Enabled = false
+end
+local function showAll()
+    gui.Enabled = true
+    touchGui.Enabled = true
+    arrowGui.Enabled = true
+end
+local function stopAntiRec()
+    for _,c in ipairs(antiConns) do pcall(function() c:Disconnect() end) end
+    antiConns = {}
+    showAll()
+end
+local function startAntiRec()
+    if #antiConns > 0 then return end
+    local lowCount = 0
+    local frames, elapsed = 0, 0
+    table.insert(antiConns, RunService.RenderStepped:Connect(function(dt)
+        frames=frames+1; elapsed=elapsed+dt
+        if elapsed>=1 then
+            if frames < 22 then lowCount=lowCount+1 else lowCount=0 end
+            if lowCount >= 3 then hideAll() else showAll() end
+            frames=0; elapsed=0
+        end
+    end))
+    table.insert(antiConns, UserInputService.WindowFocusReleased:Connect(function() hideAll() end))
+    table.insert(antiConns, UserInputService.WindowFocused:Connect(function() showAll() end))
+    pcall(function()
+        local cg = game:GetService("CoreGui")
+        table.insert(antiConns, cg.ChildAdded:Connect(function(c)
+            local n = c.Name:lower()
+            for _,k in ipairs({"record","capture","obs","stream","replay"}) do
+                if n:find(k,1,true) then hideAll(); break end
+            end
+        end))
+    end)
+end
+FeatureHandlers["Anti-Recording"] = function(on)
+    antiRecOn = on
+    if on then startAntiRec() else stopAntiRec() end
+end
+
+----------------------------------------------------------------- pages
+local function renderPage(name)
+    clearPage()
+    text3d(currentPage, name=="All" and "ALL FEATURES" or string.upper(name),
+        23,C.text,Color3.fromRGB(8,8,10),UDim2.fromOffset(2,0),UDim2.new(1,-4,0,34),2)
+    text(currentPage,"CXS PANEL  /  VISUAL INTERFACE",9,C.muted,UDim2.fromOffset(3,31),UDim2.new(1,-6,0,18),false)
+    if name == "All" then
+        featureCard(currentPage,"PLAYER",{"God Mode","Infinite Stamina","Walk Speed","Jump Power"},0,58,200,170)
+        featureCard(currentPage,"VISUALS",{"ESP Players","ESP Boxes","Tracers","Player Names"},0,239,200,170)
+        featureCard(currentPage,"COMBAT",{"Aimbot","Hitbox Preview","Auto Clicker"},212,58,200,140)
+        featureCard(currentPage,"MOVEMENT",{"Fly","High Jump","Dash","No Clip"},212,209,200,140)
+        addEspPreview(currentPage,424,58,186,351)
+    elseif name == "Player" then
+        featureCard(currentPage,"PLAYER OPTIONS",{"God Mode","Infinite Stamina","Walk Speed","Jump Power","Reset Character"},0,58,300,220)
+    elseif name == "Visuals" then
+        featureCard(currentPage,"VISUAL OPTIONS",{"ESP Players","ESP Boxes","Tracers","Player Names","Health Display","Behind Arrows"},0,58,300,250)
+        addEspPreview(currentPage,315,58,210,250)
+    elseif name == "Combat" then
+        featureCard(currentPage,"COMBAT OPTIONS",{"Aimbot","Ignore Knocked","Hitbox Preview","Auto Clicker","Target Marker"},0,58,300,250)
+    elseif name == "Movement" then
+        featureCard(currentPage,"MOVEMENT OPTIONS",{"Fly","High Jump","Dash","No Clip","Speed Boost"},0,58,300,220)
+    elseif name == "Teleports" then
+        featureCard(currentPage,"POSITION SLOTS",{"Save Position 1","Save Position 2","Saved Location 1","Saved Location 2"},0,58,300,220)
+    elseif name == "Misc" then
+        featureCard(currentPage,"EXTRA OPTIONS",{"Anti AFK","Anti-Recording","Auto Reconnect","Performance Display","Notifications"},0,58,300,250)
+    elseif name == "Settings" then
+        featureCard(currentPage,"INTERFACE SETTINGS",{"Show UI","Compact Mode","Sound Effects","Remember Position"},0,58,300,220)
+    end
+    text(currentPage,"TAP A SWITCH TO ACTIVATE THAT FEATURE",9,C.muted,UDim2.new(0,2,1,-18),UDim2.new(1,-4,0,15),false)
+end
+
+local function selectPage(name)
+    for tab,b in pairs(navButtons) do
+        local on = tab==name
+        TweenService:Create(b.face,TweenInfo.new(0.12),{BackgroundColor3=on and C.red or C.key,TextColor3=on and Color3.new(1,1,1) or C.muted}):Play()
+        b.lip.BackgroundColor3 = on and C.redLip or C.lip
+    end
+    renderPage(name)
+end
+
+for i,name in ipairs(pageNames) do
+    local _,face,lip = button3d(nav,{Name=name.."Tab",Size=UDim2.new(1,0,0,34),Text=(name=="All" and "▦   " or "›   ")..name,XAlign=Enum.TextXAlignment.Left,PadLeft=11,LayoutOrder=i})
+    navButtons[name]={face=face,lip=lip}
+    face.Activated:Connect(function() selectPage(name) end)
+end
+
+local footer = make("Frame",{Position=UDim2.new(0,10,1,-48),Size=UDim2.new(1,-20,0,38),BackgroundColor3=C.card,BorderSizePixel=0},sidebar)
+round(footer,7); bevel(footer); gradient(footer,190,255)
+text(footer,"UPDATE CHANNEL",8,C.red,UDim2.fromOffset(8,2),UDim2.new(1,-16,0,13))
+footerStatus = text(footer,"N MODS",11,C.text,UDim2.fromOffset(8,15),UDim2.new(1,-16,0,18))
+
+selectPage("All")
+
+----------------------------------------------------------------- TUTORIAL
+local tutorialGui = nil
+local tutSteps = {
+    {page="Player", sw="God Mode", text="GOD MODE\n\nMantiene tu vida al máximo constantemente. No puedes morir por daño normal."},
+    {page="Player", sw="Infinite Stamina", text="INFINITE STAMINA\n\nBusca el valor de stamina en Street Life, South Bronx y juegos similares, y lo fuerza a 100."},
+    {page="Player", sw="Walk Speed", text="WALK SPEED\n\nSube tu velocidad de caminar a 50 (por defecto 16)."},
+    {page="Visuals", sw="ESP Boxes", text="ESP BOXES\n\nDibuja una caja roja alrededor de cada jugador. Los ves a través de paredes."},
+    {page="Visuals", sw="Player Names", text="PLAYER NAMES\n\nMuestra el nombre de cada jugador sobre su cabeza."},
+    {page="Visuals", sw="Health Display", text="HEALTH DISPLAY\n\nBarra de vida al lado de cada jugador. Verde = sano, rojo = casi muerto."},
+    {page="Visuals", sw="Behind Arrows", text="BEHIND ARROWS\n\nFlechas rojas en el borde de la pantalla que apuntan a enemigos fuera de tu vista o detrás de ti."},
+    {page="Combat", sw="Aimbot", text="AIMBOT\n\nLa cámara se pega automáticamente al enemigo más cercano visible. Ignora muertos automáticamente."},
+    {page="Combat", sw="Ignore Knocked", text="IGNORE KNOCKED\n\nNo apunta a jugadores ya derribados o knocked. Perfecto para rematar al siguiente enemigo más rápido."},
+    {page="Combat", sw="Auto Clicker", text="AUTO CLICKER\n\nDispara solo cuando detecta un enemigo. Nunca dispara a compañeros de equipo."},
+    {page="Movement", sw="Fly", text="FLY\n\nVuelas. Usa el joystick para moverte en horizontal, y los botones ↑ ↓ para subir y bajar."},
+    {page="Movement", sw="No Clip", text="NO CLIP\n\nAtraviesas paredes y objetos sólidos."},
+    {page="Misc", sw="Anti-Recording", text="ANTI-RECORDING\n\nSi detecta que estás grabando pantalla o cambiando de app, el menú se vuelve invisible. Al volver, reaparece."},
+    {page="Teleports", sw="Save Position 1", text="SAVE POSITION\n\nGuarda tu posición actual. Luego puedes volver con Saved Location 1."},
+    {page="Misc", sw="Anti AFK", text="ANTI AFK\n\nEl juego no te expulsará por inactividad."},
+}
+local tutIndex = 1
+local tutHighlight = nil
+
+local function clearHighlight()
+    if tutHighlight then pcall(function() tutHighlight:Destroy() end); tutHighlight = nil end
+    for _,v in pairs(SwitchRefs) do
+        if v.stroke and v.stroke.Parent then
+            v.stroke.Color = Color3.fromRGB(10,10,12)
+            v.stroke.Thickness = 1
+        end
+    end
+end
+
+local function highlightSwitch(name)
+    clearHighlight()
+    local ref = SwitchRefs[name]
+    if ref and ref.stroke and ref.stroke.Parent then
+        ref.stroke.Color = C.yellow
+        ref.stroke.Thickness = 3
+        local glow = Instance.new("UIStroke", ref.stroke.Parent)
+        glow.Color = C.yellow
+        glow.Thickness = 6
+        glow.Transparency = 0.5
+        tutHighlight = glow
+        task.spawn(function()
+            while glow.Parent do
+                TweenService:Create(glow,TweenInfo.new(0.6),{Transparency=0.1}):Play()
+                task.wait(0.6)
+                TweenService:Create(glow,TweenInfo.new(0.6),{Transparency=0.7}):Play()
+                task.wait(0.6)
+            end
+        end)
+    end
+end
+
+local function showTutorialStep()
+    if tutIndex > #tutSteps then
+        TUTORIAL_DONE = true
+        saveFile("CXS_tutorial.txt", "done")
+        if tutBtn then tutBtn.Visible = false end
+        clearHighlight()
+        if tutorialGui then tutorialGui:Destroy(); tutorialGui=nil end
+        return
+    end
+    local step = tutSteps[tutIndex]
+    selectPage(step.page)
+    task.wait(0.1)
+    highlightSwitch(step.sw)
+    if not tutorialGui then
+        tutorialGui = make("ScreenGui",{Name="CXS_TUTORIAL",ResetOnSpawn=false,IgnoreGuiInset=true,ZIndexBehavior=Enum.ZIndexBehavior.Sibling},uiParent)
+        local overlay = make("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(0,0,0),BackgroundTransparency=0.4,BorderSizePixel=0},tutorialGui)
+        local card = make("Frame",{AnchorPoint=Vector2.new(0.5,1),Position=UDim2.new(0.5,0,1,-30),Size=UDim2.fromOffset(560,180),BackgroundColor3=C.panel,BorderSizePixel=0},tutorialGui)
+        round(card,12); bevel(card); outline(card,C.yellow,2,0); gradient(card,255,170)
+        local stepText = text(card,"",13,C.text,UDim2.fromOffset(20,15),UDim2.new(1,-40,1,-90),false)
+        stepText.TextWrapped = true
+        stepText.TextYAlignment = Enum.TextYAlignment.Top
+        local prevBtn = make("TextButton",{Position=UDim2.fromOffset(20,140),Size=UDim2.fromOffset(100,30),BackgroundColor3=C.key,Text="BACK",TextColor3=C.text,TextSize=12,Font=Enum.Font.GothamBold,AutoButtonColor=false},card)
+        round(prevBtn,7); bevel(prevBtn)
+        local nextBtn = make("TextButton",{Position=UDim2.new(1,-140,0,140),Size=UDim2.fromOffset(120,30),BackgroundColor3=C.green,Text="NEXT",TextColor3=Color3.new(1,1,1),TextSize=12,Font=Enum.Font.GothamBold,AutoButtonColor=false},card)
+        round(nextBtn,7); bevel(nextBtn)
+        local skipBtn = make("TextButton",{Position=UDim2.new(0.5,-40,0,140),Size=UDim2.fromOffset(80,30),BackgroundColor3=C.red,Text="SKIP",TextColor3=Color3.new(1,1,1),TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false},card)
+        round(skipBtn,7); bevel(skipBtn)
+        tutorialGui._stepText = stepText
+        prevBtn.Activated:Connect(function()
+            if tutIndex > 1 then tutIndex=tutIndex-1; showTutorialStep() end
+        end)
+        nextBtn.Activated:Connect(function()
+            tutIndex=tutIndex+1; showTutorialStep()
+        end)
+        skipBtn.Activated:Connect(function()
+            TUTORIAL_DONE = true
+            saveFile("CXS_tutorial.txt","done")
+            if tutBtn then tutBtn.Visible = false end
+            clearHighlight()
+            tutorialGui:Destroy(); tutorialGui=nil
+        end)
+    end
+    tutorialGui._stepText.Text = step.text
+end
+
+tutBtn.Activated:Connect(function()
+    tutIndex = 1
+    if currentPage then clearPage(); renderPage("All") end
+    task.wait(0.05)
+    selectPage(tutSteps[1].page)
+    showTutorialStep()
+end)
+
+----------------------------------------------------------------- drag / minimize / close
+local dragging, dragInput, dragStart, startPos
+local function startDrag(input)
+    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
+        dragging = true; dragStart = input.Position; startPos = root.Position
+        input.Changed:Connect(function() if input.UserInputState==Enum.UserInputState.End then dragging=false end end)
+    end
+end
+track(header.InputBegan:Connect(startDrag))
+track(sidebar.InputBegan:Connect(startDrag))
+track(footer.InputBegan:Connect(startDrag))
+track(header.InputChanged:Connect(function(input)
+    if input.UserInputType==Enum.UserInputType.MouseMovement or input.UserInputType==Enum.UserInputType.Touch then dragInput=input end
+end))
+track(UserInputService.InputChanged:Connect(function(input)
+    if dragging and input==dragInput then
+        local delta = input.Position - dragStart
+        root.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset+delta.X*PLAT.dragSens, startPos.Y.Scale, startPos.Y.Offset+delta.Y*PLAT.dragSens)
+    end
+end))
+
+local minimized = false
+minimize.Activated:Connect(function()
+    minimized = not minimized
+    body.Visible = not minimized
+    if minimized then
+        root.Size = UDim2.fromOffset(360,50)
+    else
+        root.Size = UDim2.fromOffset(PLAT.baseW, PLAT.baseH)
+    end
+    minimize.Text = minimized and "+" or "—"
+end)
+
+close.Activated:Connect(function() gui:Destroy() end)
+
+gui.Destroying:Connect(function()
+    for _,c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+    for name,on in pairs(ToggleStates) do
+        if on and FeatureHandlers[name] then pcall(FeatureHandlers[name], false) end
+    end
+    for _,g in ipairs({touchGui,arrowGui}) do pcall(function() g:Destroy() end) end
+    if tutorialGui then pcall(function() tutorialGui:Destroy() end) end
+    if platformEvent then pcall(function() platformEvent:Destroy() end) end
+end)
