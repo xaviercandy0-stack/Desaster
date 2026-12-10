@@ -1,5 +1,5 @@
--- CXS PANEL v1.5.0 — MULTI-PLATFORM, TUTORIAL, ANTI-REC, BEHIND ARROWS
--- (drag/clamp fix applied in the last section)
+-- CXS PANEL v1.6.0 — KEY GUARDIAN, KEY GATE, TUTORIAL FIX, ANTI-REC, BEHIND ARROWS
+-- key inicial: NMODS-V40 / auditoria: boot, cada toque, cada pagina, cada 15s
 local Players           = game:GetService("Players")
 local UserInputService  = game:GetService("UserInputService")
 local TweenService      = game:GetService("TweenService")
@@ -14,7 +14,7 @@ pcall(function() if typeof(gethui) == "function" then uiParent = gethui() end en
 if not uiParent then pcall(function() uiParent = game:GetService("CoreGui") end) end
 if not uiParent then uiParent = player:WaitForChild("PlayerGui") end
 
-for _, n in ipairs({"CXS_PANEL_VISUAL","CXS_TOUCH","CXS_ARROWS","CXS_PLATFORM","CXS_TUTORIAL"}) do
+for _, n in ipairs({"CXS_KEY","CXS_PANEL_VISUAL","CXS_TOUCH","CXS_ARROWS","CXS_PLATFORM","CXS_TUTORIAL","CXS_TUTORIAL_HL"}) do
     local o = uiParent:FindFirstChild(n)
     if o then o:Destroy() end
 end
@@ -27,6 +27,7 @@ local C = {
     line=Color3.fromRGB(65,43,46), off=Color3.fromRGB(62,59,61),
     yellow=Color3.fromRGB(255,201,54),
     green=Color3.fromRGB(60,200,90),
+    cyan=Color3.fromRGB(90,190,230),
 }
 
 local conns = {}
@@ -75,6 +76,8 @@ local function button3d(parent, cfg)
 end
 
 ----------------------------------------------------------------- persistence
+local KEY_FILE = "CXS_key.txt"
+local USAGE_FILE = "CXS_usage.txt"
 local function loadFile(name)
     local ok, v = pcall(function()
         if readfile and isfile and isfile(name) then return readfile(name) end
@@ -84,6 +87,312 @@ end
 local function saveFile(name, data)
     pcall(function() if writefile then writefile(name, data) end end)
 end
+
+----------------------------------------------------------------- textos vivos
+local TEXTS = {
+    gateSub  = "PANEL ACCESS  •  ENTER YOUR KEY",
+    keyHint  = "KEY: NMODS-XXX",
+    gateFoot = "La key queda guardada en tu dispositivo",
+}
+
+local function normalizeKey(s)
+    s = tostring(s or ""):upper():gsub("%s","")
+    s = s:gsub("^KEY:","")
+    s = s:gsub("[^%w%-]","")
+    return s
+end
+local function hashStr(s)
+    local h = 5381
+    for i = 1, #s do h = (h * 33 + s:byte(i)) % 4294967296 end
+    return string.format("%x", h)
+end
+local function fingerprint(k)
+    return hashStr(tostring(k) .. "|" .. tostring(player.UserId) .. "|CXS")
+end
+
+local KEY_CODE = "NMODS-V40"
+local function readStoredKey()
+    local raw = loadFile(KEY_FILE)
+    if not raw or raw == "" then return nil, nil end
+    local k, fp = raw:match("^([^|]*)|([^|]*)")
+    return normalizeKey(k), fp
+end
+local ACTIVE_KEY = readStoredKey() or KEY_CODE
+
+----------------------------------------------------------------- forward refs del panel
+local gui, touchGui, arrowGui
+local Guardian
+
+----------------------------------------------------------------- KEY GATE
+local keyOk = false
+local keyWaiting = false
+local gateRefs = {}
+
+local function showKeyGate(reason, newKey)
+    local kvs = (workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize) or Vector2.new(900,650)
+    local cardW = math.clamp(kvs.X - 70, 280, 400)
+
+    local keyGui = make("ScreenGui",{Name="CXS_KEY",ResetOnSpawn=false,IgnoreGuiInset=true,ZIndexBehavior=Enum.ZIndexBehavior.Sibling,DisplayOrder=70},uiParent)
+    local kbg = make("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.fromRGB(13,13,16),BackgroundTransparency=0.1,BorderSizePixel=0},keyGui)
+
+    local card = make("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.36),Size=UDim2.fromOffset(cardW,258),BackgroundColor3=C.panel,BorderSizePixel=0},kbg)
+    round(card,14); bevel(card); outline(card,C.red,2,0); gradient(card,255,180)
+
+    local sh = make("Frame",{Position=UDim2.fromOffset(0,6),Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(0,0,0),BackgroundTransparency=0.5,BorderSizePixel=0},kbg)
+    round(sh,14); sh.ZIndex = 0
+    card.ZIndex = 2
+
+    local logo = text(card,"CXS",30,C.red,UDim2.fromOffset(0,12),UDim2.new(1,0,0,38),true,Enum.TextXAlignment.Center)
+    logo.ZIndex = 3
+    local sub = text(card,TEXTS.gateSub,10,C.muted,UDim2.fromOffset(0,50),UDim2.new(1,0,0,16),false,Enum.TextXAlignment.Center)
+    sub.ZIndex = 3
+    gateRefs.sub = sub
+
+    make("Frame",{Position=UDim2.fromOffset(18,74),Size=UDim2.new(1,-36,0,1),BackgroundColor3=Color3.fromRGB(10,10,12),BorderSizePixel=0,ZIndex=3},card)
+
+    local reasonLbl = text(card,reason and ("!  "..reason) or "",10,C.yellow,UDim2.fromOffset(18,80),UDim2.new(1,-36,0,16),true,Enum.TextXAlignment.Center)
+    reasonLbl.ZIndex = 3
+
+    local newLbl = text(card,newKey and ("NEW KEY: "..newKey) or "",11,C.green,UDim2.fromOffset(18,98),UDim2.new(1,-36,0,16),true,Enum.TextXAlignment.Center)
+    newLbl.ZIndex = 3
+
+    local box = make("TextBox",{
+        Position=UDim2.fromOffset(18,120),Size=UDim2.new(1,-36,0,38),
+        BackgroundColor3=C.bg,BorderSizePixel=0,Text="",
+        PlaceholderText=(newKey and ("KEY: "..newKey)) or TEXTS.keyHint,
+        PlaceholderColor3=C.muted,TextColor3=C.text,TextSize=15,Font=Enum.Font.GothamBold,
+        TextXAlignment=Enum.TextXAlignment.Center,ClearTextOnFocus=false,ZIndex=3,
+    },card)
+    round(box,8); outline(box,C.line,1,0.2)
+
+    local status = text(card,"",10,C.muted,UDim2.fromOffset(18,163),UDim2.new(1,-36,0,16),false,Enum.TextXAlignment.Center)
+    status.ZIndex = 3
+    gateRefs.status = status
+
+    local checkBtn = make("TextButton",{
+        Position=UDim2.fromOffset(18,185),Size=UDim2.new(1,-36,0,36),
+        BackgroundColor3=C.red,Text="CHECK KEY",TextColor3=Color3.new(1,1,1),
+        TextSize=13,Font=Enum.Font.GothamBold,AutoButtonColor=false,ZIndex=3,
+    },card)
+    round(checkBtn,8); bevel(checkBtn)
+
+    local foot = text(card,TEXTS.gateFoot,9,C.muted,UDim2.fromOffset(18,226),UDim2.new(1,-36,0,14),false,Enum.TextXAlignment.Center)
+    foot.ZIndex = 3
+    gateRefs.foot = foot
+
+    local function shake()
+        task.spawn(function()
+            local base = card.Position
+            for i = 1, 7 do
+                card.Position = base + UDim2.fromOffset((i % 2 == 0) and 7 or -7, 0)
+                task.wait(0.035)
+            end
+            card.Position = base
+        end)
+    end
+
+    local function tryKey()
+        if keyOk then return end
+        if normalizeKey(box.Text) == ACTIVE_KEY then
+            keyOk = true
+            Guardian.writeKey(ACTIVE_KEY)
+            status.Text = "ACCESS GRANTED"
+            status.TextColor3 = C.green
+            box.TextColor3 = C.green
+            checkBtn.BackgroundColor3 = C.green
+            pcall(function() box:ReleaseFocus() end)
+            TweenService:Create(card,TweenInfo.new(0.22),{BackgroundTransparency=0.15}):Play()
+            task.delay(0.5,function()
+                if keyGui and keyGui.Parent then keyGui:Destroy() end
+            end)
+        else
+            status.Text = "WRONG KEY"
+            status.TextColor3 = C.red
+            box.TextColor3 = C.red
+            shake()
+        end
+    end
+
+    checkBtn.Activated:Connect(tryKey)
+    box.FocusLost:Connect(function(enterPressed)
+        if enterPressed then tryKey() end
+    end)
+    box:GetPropertyChangedSignal("Text"):Connect(function()
+        if status.Text ~= "" then
+            status.Text = ""
+            box.TextColor3 = C.text
+        end
+    end)
+
+    task.delay(0.35,function() pcall(function() box:CaptureFocus() end) end)
+end
+
+local function requestKey(reason, newKey, onDone)
+    if keyWaiting then return end
+    keyWaiting = true
+    keyOk = false
+    showKeyGate(reason, newKey)
+    while not keyOk do task.wait(0.05) end
+    keyWaiting = false
+    if onDone then onDone() end
+end
+
+----------------------------------------------------------------- GUARDIAN (auditor de key)
+Guardian = {
+    status = "OK",
+    checks = 0,
+    fails = 0,
+    okStreak = 0,
+    busy = false,
+    _last = -1,
+    log = {},
+    blacklist = {"NMODS-0000", "NMODS-LEAK", "NMODS-TEST"},
+    leaked = {},
+    maxUses = 25,
+}
+
+local guardianStatusLabel, guardianCountLabel, guardianLogLabel, guardianNoteLabel, guardianNoteBox
+
+function Guardian.addLog(line)
+    table.insert(Guardian.log, 1, os.date("%H:%M:%S").."  "..line)
+    while #Guardian.log > 6 do table.remove(Guardian.log) end
+end
+
+function Guardian.isBlacklisted(k)
+    if not k then return false end
+    k = normalizeKey(k)
+    for _, v in ipairs(Guardian.blacklist) do if normalizeKey(v) == k then return true end end
+    for _, v in ipairs(Guardian.leaked) do if normalizeKey(v) == k then return true end end
+    return false
+end
+
+function Guardian.newKey()
+    return "NMODS-"..string.format("%04X", math.random(0, 0xFFFF))
+end
+
+function Guardian.writeKey(k)
+    saveFile(KEY_FILE, k.."|"..fingerprint(k).."|"..tostring(os.time()))
+end
+
+function Guardian.hidePanel()
+    if gui then gui.Enabled = false end
+    if touchGui then touchGui.Enabled = false end
+    if arrowGui then arrowGui.Enabled = false end
+    local t = uiParent:FindFirstChild("CXS_TUTORIAL"); if t then t.Enabled = false end
+    local h = uiParent:FindFirstChild("CXS_TUTORIAL_HL"); if h then h.Enabled = false end
+end
+
+function Guardian.showPanel()
+    if gui then gui.Enabled = true end
+    if touchGui then touchGui.Enabled = true end
+    if arrowGui then arrowGui.Enabled = true end
+    local t = uiParent:FindFirstChild("CXS_TUTORIAL"); if t then t.Enabled = true end
+    local h = uiParent:FindFirstChild("CXS_TUTORIAL_HL"); if h then h.Enabled = true end
+end
+
+function Guardian.setText(txt)
+    TEXTS.gateFoot = tostring(txt or "")
+    if gateRefs.foot and gateRefs.foot.Parent then gateRefs.foot.Text = TEXTS.gateFoot end
+    if guardianNoteLabel and guardianNoteLabel.Parent then guardianNoteLabel.Text = "NOTE: "..TEXTS.gateFoot end
+end
+
+function Guardian.refreshUI()
+    if guardianStatusLabel and guardianStatusLabel.Parent then
+        local s = Guardian.status
+        local col = (s == "OK") and C.green or (s == "BUSY" and C.yellow or C.red)
+        guardianStatusLabel.Text = "STATUS: "..s
+        guardianStatusLabel.TextColor3 = col
+    end
+    if guardianCountLabel and guardianCountLabel.Parent then
+        guardianCountLabel.Text = "checks "..Guardian.checks.."   fails "..Guardian.fails.."   streak "..Guardian.okStreak
+    end
+    if guardianLogLabel and guardianLogLabel.Parent then
+        guardianLogLabel.Text = (#Guardian.log > 0) and table.concat(Guardian.log,"\n") or "sin eventos"
+    end
+end
+
+function Guardian.revoke(reason)
+    if Guardian.busy then return end
+    Guardian.busy = true
+    Guardian.status = "REVOKED"
+    Guardian.addLog("REVOKED: "..tostring(reason))
+    Guardian.hidePanel()
+    Guardian.refreshUI()
+    task.spawn(function()
+        requestKey(reason, ACTIVE_KEY, function()
+            Guardian.busy = false
+            Guardian.status = "OK"
+            Guardian.addLog("RE-ENTRADA OK")
+            Guardian.refreshUI()
+            Guardian.showPanel()
+        end)
+    end)
+end
+
+function Guardian.rotate(reason, isLeak)
+    if isLeak then table.insert(Guardian.leaked, ACTIVE_KEY) end
+    ACTIVE_KEY = Guardian.newKey()
+    Guardian.writeKey(ACTIVE_KEY)
+    Guardian.addLog("ROTATE -> "..ACTIVE_KEY)
+    Guardian.revoke(reason or "KEY ROTADA")
+end
+
+function Guardian.audit(trigger)
+    if Guardian.busy then return "BUSY" end
+    local now = os.clock()
+    if now - Guardian._last < 0.25 then return Guardian.status end
+    Guardian._last = now
+    Guardian.checks = Guardian.checks + 1
+
+    local verdict, detail = "OK", ""
+    local storedKey, storedFp = readStoredKey()
+
+    if not storedKey or storedKey == "" then
+        verdict, detail = "MISSING", "sin key guardada"
+    elseif storedKey ~= normalizeKey(ACTIVE_KEY) then
+        verdict, detail = "STALE", "key vieja en disco"
+    elseif storedFp ~= fingerprint(ACTIVE_KEY) then
+        verdict, detail = "FOREIGN", "key de otra cuenta"
+    elseif Guardian.isBlacklisted(ACTIVE_KEY) then
+        verdict, detail = "LEAKED", "key en lista de filtradas"
+    end
+
+    if verdict == "OK" then
+        Guardian.okStreak = Guardian.okStreak + 1
+        Guardian.status = "OK"
+    else
+        Guardian.fails = Guardian.fails + 1
+        Guardian.status = verdict
+        Guardian.addLog(tostring(trigger).." -> "..verdict.." ("..detail..")")
+        Guardian.refreshUI()
+        if verdict == "MISSING" or verdict == "STALE" then
+            Guardian.rotate("KEY INVALIDA: "..detail, false)
+        else
+            Guardian.rotate("KEY FILTRADA: "..detail, true)
+        end
+        return verdict
+    end
+    Guardian.refreshUI()
+    return verdict
+end
+
+----------------------------------------------------------------- arranque: auditoria + uso
+local uses = tonumber(loadFile(USAGE_FILE)) or 0
+uses = uses + 1
+saveFile(USAGE_FILE, tostring(uses))
+
+do
+    local v = Guardian.audit("boot")
+    if v ~= "OK" and not Guardian.busy then
+        requestKey("ESCRIBE TU KEY")
+    elseif uses > Guardian.maxUses then
+        Guardian.rotate("USO EXCESIVO ("..uses..")", true)
+    elseif v == "OK" then
+        Guardian.writeKey(ACTIVE_KEY)
+    end
+end
+
+----------------------------------------------------------------- persistence
 local TUTORIAL_DONE = loadFile("CXS_tutorial.txt") == "done"
 local SAVED_PLATFORM = loadFile("CXS_platform.txt")
 
@@ -143,7 +452,7 @@ local ToggleVisuals = {}
 local FeatureHandlers = {}
 local ActionFeatures = {
     ["Reset Character"]=true,["Dash"]=true,["Save Position 1"]=true,["Save Position 2"]=true,
-    ["Saved Location 1"]=true,["Saved Location 2"]=true,
+    ["Saved Location 1"]=true,["Saved Location 2"]=true,["Forget Key"]=true,["Audit Now"]=true,
 }
 ToggleStates["Notifications"]=true
 local setToggle, refreshESPPreview, toast
@@ -154,9 +463,9 @@ local function getHRP()
 end
 
 ----------------------------------------------------------------- GUI
-local gui = make("ScreenGui",{Name="CXS_PANEL_VISUAL",ResetOnSpawn=false,IgnoreGuiInset=true,ZIndexBehavior=Enum.ZIndexBehavior.Sibling},uiParent)
-local touchGui = make("ScreenGui",{Name="CXS_TOUCH",ResetOnSpawn=false,IgnoreGuiInset=true,ZIndexBehavior=Enum.ZIndexBehavior.Sibling},uiParent)
-local arrowGui = make("ScreenGui",{Name="CXS_ARROWS",ResetOnSpawn=false,IgnoreGuiInset=true,ZIndexBehavior=Enum.ZIndexBehavior.Sibling},uiParent)
+gui = make("ScreenGui",{Name="CXS_PANEL_VISUAL",ResetOnSpawn=false,IgnoreGuiInset=true,ZIndexBehavior=Enum.ZIndexBehavior.Sibling},uiParent)
+touchGui = make("ScreenGui",{Name="CXS_TOUCH",ResetOnSpawn=false,IgnoreGuiInset=true,ZIndexBehavior=Enum.ZIndexBehavior.Sibling},uiParent)
+arrowGui = make("ScreenGui",{Name="CXS_ARROWS",ResetOnSpawn=false,IgnoreGuiInset=true,ZIndexBehavior=Enum.ZIndexBehavior.Sibling},uiParent)
 arrowGui.DisplayOrder = -1
 
 gui.Destroying:Connect(function()
@@ -191,7 +500,7 @@ local tutBtn = make("TextButton",{Position=UDim2.fromOffset(18+54+240,14),Size=U
 round(tutBtn,7); bevel(tutBtn)
 if TUTORIAL_DONE then tutBtn.Visible = false end
 
-text(header,"v1.5.0  •  "..PLATFORM,10,C.muted,UDim2.new(1,-270,0,10),UDim2.fromOffset(175,34),true,Enum.TextXAlignment.Right)
+text(header,"v1.6.0  •  "..PLATFORM,10,C.muted,UDim2.new(1,-270,0,10),UDim2.fromOffset(175,34),true,Enum.TextXAlignment.Right)
 
 local function headerButton(caption,x,color)
     local _,face = button3d(header,{Position=UDim2.new(1,x,0,11),Size=UDim2.fromOffset(34,34),Text=caption,TextSize=17,TextColor=color or C.text,Color=C.key,Radius=7})
@@ -226,9 +535,9 @@ text(profile,"Roblox profile",10,C.muted,UDim2.fromOffset(68,76),UDim2.new(1,-76
 
 text(sidebar,"MAIN MENU",10,C.muted,UDim2.fromOffset(14,130),UDim2.new(1,-25,0,20))
 local nav = make("Frame",{Position=UDim2.fromOffset(9,152),Size=UDim2.new(1,-18,0,300),BackgroundTransparency=1},sidebar)
-make("UIListLayout",{Padding=UDim.new(0,4),SortOrder=Enum.SortOrder.LayoutOrder},nav)
+make("UIListLayout",{Padding=UDim.new(0,3),SortOrder=Enum.SortOrder.LayoutOrder},nav)
 
-local pageNames = {"All","Player","Visuals","Combat","Movement","Teleports","Misc","Settings"}
+local pageNames = {"All","Player","Visuals","Combat","Movement","Teleports","Misc","Guardian","Settings"}
 local navButtons = {}
 local pageHolder = make("Frame",{Position=UDim2.fromOffset(12,12),Size=UDim2.new(1,-24,1,-24),BackgroundTransparency=1},content)
 local currentPage, viewConn
@@ -276,6 +585,7 @@ setToggle = function(name,on,skipHandler)
     if ToggleStates["Notifications"] and not ActionFeatures[name] then
         toast(name..(on and "   ON" or "   OFF"))
     end
+    pcall(function() Guardian.audit("tap:"..name) end)
 end
 
 ----------------------------------------------------------------- ARROWS (behind indicator)
@@ -374,7 +684,6 @@ local function addEspPreview(parent,x,y,w,h)
         if model.PrimaryPart then model:PivotTo(CFrame.new(0,0,0)) end
         mannequin = model
     else
-        -- fallback to generic dummy
         local fb = Instance.new("Model")
         local function part(size,pos,color,shape,mat)
             local p = Instance.new("Part"); p.Anchored=true; p.CanCollide=false
@@ -433,7 +742,7 @@ local function addEspPreview(parent,x,y,w,h)
 end
 
 ----------------------------------------------------------------- toggles
-local SwitchRefs = {} -- [name] = {trk, stroke} for tutorial
+local SwitchRefs = {}
 local function fakeToggle(parent,caption,x,y,width)
     text(parent,caption,11,C.text,UDim2.fromOffset(x,y),UDim2.fromOffset(width-48,27),false)
     local trk = make("TextButton",{Position=UDim2.fromOffset(x+width-43,y+4),Size=UDim2.fromOffset(36,19),BackgroundColor3=C.off,BorderSizePixel=0,Text="",AutoButtonColor=false},parent)
@@ -522,7 +831,6 @@ FeatureHandlers["Aimbot"] = function(on)
             local cam = workspace.CurrentCamera
             if not cam then return end
             local now = os.clock()
-            -- mark dead targets
             for _,p in ipairs(Players:GetPlayers()) do
                 if p == player then continue end
                 local ch = p.Character
@@ -531,7 +839,6 @@ FeatureHandlers["Aimbot"] = function(on)
                     if not deadTargets[p] then deadTargets[p] = now + 2 end
                 end
             end
-            -- if current target died, drop
             if aimbotTarget then
                 local ch = aimbotTarget.Character
                 local hum = ch and ch:FindFirstChildOfClass("Humanoid")
@@ -623,8 +930,7 @@ local function ensureESPLoop()
     espConn = RunService.RenderStepped:Connect(function()
         local cam = workspace.CurrentCamera
         if not cam then return end
-        local showFill=Tg == nil and false or ToggleStates["ESP Players"]==true
-        showFill = ToggleStates["ESP Players"]==true
+        local showFill = ToggleStates["ESP Players"]==true
         local showBoxes = ToggleStates["ESP Boxes"]==true
         local showNames = ToggleStates["Player Names"]==true
         local showHealth = ToggleStates["Health Display"]==true
@@ -930,14 +1236,26 @@ FeatureHandlers["Compact Mode"] = function(on)
     root.Size = on and UDim2.fromOffset(PLAT.baseW*0.72, PLAT.baseH) or UDim2.fromOffset(PLAT.baseW, PLAT.baseH)
 end
 
+FeatureHandlers["Forget Key"] = function()
+    saveFile(KEY_FILE, "")
+    Guardian.revoke("KEY OLVIDADA, ESCRIBE LA NUEVA")
+end
+
+FeatureHandlers["Audit Now"] = function()
+    Guardian._last = -1
+    Guardian.audit("manual")
+end
+
 ----------------------------------------------------------------- anti-recording
 local antiConns = {}
 local function hideAll()
+    if Guardian and Guardian.busy then return end
     gui.Enabled = false
     touchGui.Enabled = false
     arrowGui.Enabled = false
 end
 local function showAll()
+    if Guardian and Guardian.busy then return end
     gui.Enabled = true
     touchGui.Enabled = true
     arrowGui.Enabled = true
@@ -979,6 +1297,7 @@ end
 ----------------------------------------------------------------- pages
 local function renderPage(name)
     clearPage()
+    guardianStatusLabel, guardianCountLabel, guardianLogLabel, guardianNoteLabel = nil, nil, nil, nil
     text3d(currentPage, name=="All" and "ALL FEATURES" or string.upper(name),
         23,C.text,Color3.fromRGB(8,8,10),UDim2.fromOffset(2,0),UDim2.new(1,-4,0,34),2)
     text(currentPage,"CXS PANEL  /  VISUAL INTERFACE",9,C.muted,UDim2.fromOffset(3,31),UDim2.new(1,-6,0,18),false)
@@ -1000,7 +1319,38 @@ local function renderPage(name)
     elseif name == "Teleports" then
         featureCard(currentPage,"POSITION SLOTS",{"Save Position 1","Save Position 2","Saved Location 1","Saved Location 2"},0,58,300,220)
     elseif name == "Misc" then
-        featureCard(currentPage,"EXTRA OPTIONS",{"Anti AFK","Anti-Recording","Auto Reconnect","Performance Display","Notifications"},0,58,300,250)
+        featureCard(currentPage,"EXTRA OPTIONS",{"Anti AFK","Anti-Recording","Auto Reconnect","Performance Display","Notifications","Forget Key"},0,58,300,280)
+    elseif name == "Guardian" then
+        local box = section(currentPage,"KEY GUARDIAN",0,58,320,320)
+        guardianStatusLabel = text(box,"STATUS: "..Guardian.status,12,C.green,UDim2.fromOffset(13,42),UDim2.new(1,-26,0,20))
+        guardianCountLabel = text(box,"checks "..Guardian.checks.."   fails "..Guardian.fails.."   streak "..Guardian.okStreak,10,C.muted,UDim2.fromOffset(13,64),UDim2.new(1,-26,0,18),false)
+        local rowBtn = make("Frame",{Position=UDim2.fromOffset(13,88),Size=UDim2.new(1,-26,0,30),BackgroundTransparency=1},box)
+        make("UIListLayout",{FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,6),SortOrder=Enum.SortOrder.LayoutOrder},rowBtn)
+        local function gBtn(caption,color,fn)
+            local b = make("TextButton",{Size=UDim2.fromOffset(92,30),BackgroundColor3=color,Text=caption,TextColor3=Color3.new(1,1,1),TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false},rowBtn)
+            round(b,7); bevel(b)
+            b.Activated:Connect(fn)
+            return b
+        end
+        gBtn("AUDIT NOW",C.cyan,function() Guardian._last = -1; Guardian.audit("manual") end)
+        gBtn("ROTATE KEY",C.yellow,function() Guardian.rotate("ROTACION MANUAL", false) end)
+        gBtn("REVOKE",C.red,function() Guardian.revoke("REVOCACION MANUAL") end)
+        guardianNoteBox = make("TextBox",{Position=UDim2.fromOffset(13,126),Size=UDim2.new(1,-26,0,30),BackgroundColor3=C.bg,BorderSizePixel=0,Text="",PlaceholderText="cambiar texto del pie de la key...",PlaceholderColor3=C.muted,TextColor3=C.text,TextSize=11,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,ClearTextOnFocus=false},box)
+        round(guardianNoteBox,6); outline(guardianNoteBox,C.line,1,0.3)
+        make("UIPadding",{PaddingLeft=UDim.new(0,8)},guardianNoteBox)
+        guardianNoteBox.FocusLost:Connect(function(enter)
+            if enter and guardianNoteBox.Text ~= "" then
+                Guardian.setText(guardianNoteBox.Text)
+                Guardian.addLog("TEXTO ACTUALIZADO")
+                Guardian.refreshUI()
+                guardianNoteBox.Text = ""
+            end
+        end)
+        guardianNoteLabel = text(box,"NOTE: "..TEXTS.gateFoot,9,C.cyan,UDim2.fromOffset(13,162),UDim2.new(1,-26,0,16),false)
+        guardianLogLabel = text(box,(#Guardian.log > 0) and table.concat(Guardian.log,"\n") or "sin eventos",9,C.muted,UDim2.fromOffset(13,184),UDim2.new(1,-26,1,-196),false)
+        guardianLogLabel.TextWrapped = true
+        guardianLogLabel.TextYAlignment = Enum.TextYAlignment.Top
+        guardianLogLabel.Font = Enum.Font.Code
     elseif name == "Settings" then
         featureCard(currentPage,"INTERFACE SETTINGS",{"Show UI","Compact Mode","Sound Effects","Remember Position"},0,58,300,220)
     end
@@ -1014,10 +1364,11 @@ local function selectPage(name)
         b.lip.BackgroundColor3 = on and C.redLip or C.lip
     end
     renderPage(name)
+    pcall(function() Guardian.audit("page:"..name) end)
 end
 
 for i,name in ipairs(pageNames) do
-    local _,face,lip = button3d(nav,{Name=name.."Tab",Size=UDim2.new(1,0,0,34),Text=(name=="All" and "▦   " or "›   ")..name,XAlign=Enum.TextXAlignment.Left,PadLeft=11,LayoutOrder=i})
+    local _,face,lip = button3d(nav,{Name=name.."Tab",Size=UDim2.new(1,0,0,30),Text=(name=="All" and "▦   " or "›   ")..name,XAlign=Enum.TextXAlignment.Left,PadLeft=11,LayoutOrder=i})
     navButtons[name]={face=face,lip=lip}
     face.Activated:Connect(function() selectPage(name) end)
 end
@@ -1029,9 +1380,16 @@ footerStatus = text(footer,"N MODS",11,C.text,UDim2.fromOffset(8,15),UDim2.new(1
 
 selectPage("All")
 
------------------------------------------------------------------ TUTORIAL
-local tutorialGui = nil
+task.spawn(function()
+    while gui and gui.Parent do
+        task.wait(15)
+        pcall(function() Guardian.audit("timer") end)
+    end
+end)
+
+----------------------------------------------------------------- TUTORIAL  (REWRITTEN)
 local tutSteps = {
+    {page="All", sw=nil, text="WELCOME TO CXS PANEL\n\nEste tutorial te enseña qué hace cada opción del menú. Usa NEXT para avanzar y BACK para volver. Mientras lees puedes tocar los switches: el resaltado amarillo te indica cuál es."},
     {page="Player", sw="God Mode", text="GOD MODE\n\nMantiene tu vida al máximo constantemente. No puedes morir por daño normal."},
     {page="Player", sw="Infinite Stamina", text="INFINITE STAMINA\n\nBusca el valor de stamina en Street Life, South Bronx y juegos similares, y lo fuerza a 100."},
     {page="Player", sw="Walk Speed", text="WALK SPEED\n\nSube tu velocidad de caminar a 50 (por defecto 16)."},
@@ -1045,106 +1403,158 @@ local tutSteps = {
     {page="Movement", sw="Fly", text="FLY\n\nVuelas. Usa el joystick para moverte en horizontal, y los botones ↑ ↓ para subir y bajar."},
     {page="Movement", sw="No Clip", text="NO CLIP\n\nAtraviesas paredes y objetos sólidos."},
     {page="Misc", sw="Anti-Recording", text="ANTI-RECORDING\n\nSi detecta que estás grabando pantalla o cambiando de app, el menú se vuelve invisible. Al volver, reaparece."},
+    {page="Guardian", sw=nil, text="GUARDIAN\n\nAudita la key sola. Si la ve fallando te pide una nueva al instante y si la detecta filtrada la revoca y saca el panel del juego."},
     {page="Teleports", sw="Save Position 1", text="SAVE POSITION\n\nGuarda tu posición actual. Luego puedes volver con Saved Location 1."},
     {page="Misc", sw="Anti AFK", text="ANTI AFK\n\nEl juego no te expulsará por inactividad."},
 }
-local tutIndex = 1
-local tutHighlight = nil
 
-local function clearHighlight()
-    if tutHighlight then pcall(function() tutHighlight:Destroy() end); tutHighlight = nil end
-    for _,v in pairs(SwitchRefs) do
-        if v.stroke and v.stroke.Parent then
-            v.stroke.Color = Color3.fromRGB(10,10,12)
-            v.stroke.Thickness = 1
+local tutIndex = 1
+local tutRunning = false
+local tutorialGui, tutCard, tutStepText, tutCounter, tutBtnBack, tutBtnNext
+local tutHighlightGui, tutHighlightRing, tutHighlightConn, tutTarget
+local renderTutorialStep, endTutorial
+
+local function stopHighlight()
+    tutTarget = nil
+    if tutHighlightConn then tutHighlightConn:Disconnect(); tutHighlightConn = nil end
+    if tutHighlightRing then tutHighlightRing.Visible = false end
+end
+
+local function ensureHighlightLayer()
+    if tutHighlightGui and tutHighlightGui.Parent then return end
+    tutHighlightGui = make("ScreenGui",{Name="CXS_TUTORIAL_HL",ResetOnSpawn=false,IgnoreGuiInset=true,ZIndexBehavior=Enum.ZIndexBehavior.Sibling,DisplayOrder=60},uiParent)
+    tutHighlightRing = make("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Size=UDim2.fromOffset(0,0),BackgroundColor3=C.yellow,BackgroundTransparency=1,BorderSizePixel=0,Visible=false,ZIndex=1},tutHighlightGui)
+    round(tutHighlightRing,22)
+    outline(tutHighlightRing,C.yellow,2,0)
+    local glow = outline(tutHighlightRing,C.yellow,6,0.6)
+    task.spawn(function()
+        while tutHighlightRing and tutHighlightRing.Parent do
+            TweenService:Create(tutHighlightRing,TweenInfo.new(0.55),{BackgroundTransparency=0.85}):Play()
+            TweenService:Create(glow,TweenInfo.new(0.55),{Transparency=0.2}):Play()
+            task.wait(0.55)
+            TweenService:Create(tutHighlightRing,TweenInfo.new(0.55),{BackgroundTransparency=1}):Play()
+            TweenService:Create(glow,TweenInfo.new(0.55),{Transparency=0.85}):Play()
+            task.wait(0.55)
         end
-    end
+    end)
 end
 
 local function highlightSwitch(name)
-    clearHighlight()
+    ensureHighlightLayer()
+    stopHighlight()
     local ref = SwitchRefs[name]
-    if ref and ref.stroke and ref.stroke.Parent then
-        ref.stroke.Color = C.yellow
-        ref.stroke.Thickness = 3
-        local glow = Instance.new("UIStroke", ref.stroke.Parent)
-        glow.Color = C.yellow
-        glow.Thickness = 6
-        glow.Transparency = 0.5
-        tutHighlight = glow
-        task.spawn(function()
-            while glow.Parent do
-                TweenService:Create(glow,TweenInfo.new(0.6),{Transparency=0.1}):Play()
-                task.wait(0.6)
-                TweenService:Create(glow,TweenInfo.new(0.6),{Transparency=0.7}):Play()
-                task.wait(0.6)
-            end
-        end)
-    end
+    if not (ref and ref.trk and ref.trk.Parent) then return end
+    tutTarget = ref.trk
+    tutHighlightConn = RunService.RenderStepped:Connect(function()
+        local t = tutTarget
+        if not (t and t.Parent) then return end
+        local ap, as = t.AbsolutePosition, t.AbsoluteSize
+        tutHighlightRing.Visible = true
+        tutHighlightRing.Position = UDim2.fromOffset(ap.X + as.X/2, ap.Y + as.Y/2)
+        tutHighlightRing.Size = UDim2.fromOffset(as.X + 16, as.Y + 16)
+    end)
 end
 
-local function showTutorialStep()
-    if tutIndex > #tutSteps then
-        TUTORIAL_DONE = true
-        saveFile("CXS_tutorial.txt", "done")
-        if tutBtn then tutBtn.Visible = false end
-        clearHighlight()
-        if tutorialGui then tutorialGui:Destroy(); tutorialGui=nil end
-        return
+local function ensureTutorialGui()
+    if tutorialGui and tutorialGui.Parent then return end
+    local vs = (workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize) or Vector2.new(900,650)
+    local cardW = math.clamp(vs.X - 56, 300, 600)
+    local cardH = 200
+
+    tutorialGui = make("ScreenGui",{Name="CXS_TUTORIAL",ResetOnSpawn=false,IgnoreGuiInset=true,ZIndexBehavior=Enum.ZIndexBehavior.Sibling,DisplayOrder=55},uiParent)
+
+    local overlay = make("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(0,0,0),BackgroundTransparency=0.45,BorderSizePixel=0,Active=false,ZIndex=50},tutorialGui)
+
+    tutCard = make("Frame",{AnchorPoint=Vector2.new(0.5,1),Position=UDim2.new(0.5,0,1,-22),Size=UDim2.fromOffset(cardW,cardH),BackgroundColor3=C.panel,BorderSizePixel=0,ZIndex=60},tutorialGui)
+    round(tutCard,12); bevel(tutCard); outline(tutCard,C.yellow,2,0); gradient(tutCard,255,170)
+
+    tutCounter = text(tutCard,"",10,C.yellow,UDim2.fromOffset(16,9),UDim2.new(1,-32,0,16),true)
+    tutCounter.ZIndex = 61
+
+    tutStepText = text(tutCard,"",13,C.text,UDim2.fromOffset(16,29),UDim2.new(1,-32,1,-80),false)
+    tutStepText.TextWrapped = true
+    tutStepText.TextTruncate = Enum.TextTruncate.None
+    tutStepText.TextYAlignment = Enum.TextYAlignment.Top
+    tutStepText.ZIndex = 61
+
+    local function tutButton(caption,xa,xoff,w,color)
+        local b = make("TextButton",{Position=UDim2.new(xa,xoff,1,-42),Size=UDim2.fromOffset(w,30),BackgroundColor3=color,Text=caption,TextColor3=Color3.new(1,1,1),TextSize=12,Font=Enum.Font.GothamBold,AutoButtonColor=false,ZIndex=61},tutCard)
+        round(b,7); bevel(b)
+        return b
     end
+
+    tutBtnBack = tutButton("BACK",0,16,92,C.key)
+    tutBtnBack.TextColor3 = C.muted
+    local skipBtn = tutButton("SKIP",0.5,-46,92,C.red)
+    tutBtnNext = tutButton("NEXT",1,-108,92,C.green)
+
+    tutBtnBack.Activated:Connect(function()
+        if tutIndex > 1 then
+            tutIndex = tutIndex - 1
+            renderTutorialStep()
+        end
+    end)
+    tutBtnNext.Activated:Connect(function()
+        if tutIndex < #tutSteps then
+            tutIndex = tutIndex + 1
+            renderTutorialStep()
+        else
+            endTutorial(true)
+        end
+    end)
+    skipBtn.Activated:Connect(function() endTutorial(true) end)
+end
+
+renderTutorialStep = function()
+    if not (tutorialGui and tutorialGui.Parent) then return end
+    if tutIndex > #tutSteps then endTutorial(true); return end
+    if tutIndex < 1 then tutIndex = 1 end
+
     local step = tutSteps[tutIndex]
-    selectPage(step.page)
-    task.wait(0.1)
-    highlightSwitch(step.sw)
-    if not tutorialGui then
-        tutorialGui = make("ScreenGui",{Name="CXS_TUTORIAL",ResetOnSpawn=false,IgnoreGuiInset=true,ZIndexBehavior=Enum.ZIndexBehavior.Sibling},uiParent)
-        local overlay = make("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(0,0,0),BackgroundTransparency=0.4,BorderSizePixel=0},tutorialGui)
-        local card = make("Frame",{AnchorPoint=Vector2.new(0.5,1),Position=UDim2.new(0.5,0,1,-30),Size=UDim2.fromOffset(560,180),BackgroundColor3=C.panel,BorderSizePixel=0},tutorialGui)
-        round(card,12); bevel(card); outline(card,C.yellow,2,0); gradient(card,255,170)
-        local stepText = text(card,"",13,C.text,UDim2.fromOffset(20,15),UDim2.new(1,-40,1,-90),false)
-        stepText.TextWrapped = true
-        stepText.TextYAlignment = Enum.TextYAlignment.Top
-        local prevBtn = make("TextButton",{Position=UDim2.fromOffset(20,140),Size=UDim2.fromOffset(100,30),BackgroundColor3=C.key,Text="BACK",TextColor3=C.text,TextSize=12,Font=Enum.Font.GothamBold,AutoButtonColor=false},card)
-        round(prevBtn,7); bevel(prevBtn)
-        local nextBtn = make("TextButton",{Position=UDim2.new(1,-140,0,140),Size=UDim2.fromOffset(120,30),BackgroundColor3=C.green,Text="NEXT",TextColor3=Color3.new(1,1,1),TextSize=12,Font=Enum.Font.GothamBold,AutoButtonColor=false},card)
-        round(nextBtn,7); bevel(nextBtn)
-        local skipBtn = make("TextButton",{Position=UDim2.new(0.5,-40,0,140),Size=UDim2.fromOffset(80,30),BackgroundColor3=C.red,Text="SKIP",TextColor3=Color3.new(1,1,1),TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false},card)
-        round(skipBtn,7); bevel(skipBtn)
-        tutorialGui._stepText = stepText
-        prevBtn.Activated:Connect(function()
-            if tutIndex > 1 then tutIndex=tutIndex-1; showTutorialStep() end
-        end)
-        nextBtn.Activated:Connect(function()
-            tutIndex=tutIndex+1; showTutorialStep()
-        end)
-        skipBtn.Activated:Connect(function()
-            TUTORIAL_DONE = true
-            saveFile("CXS_tutorial.txt","done")
-            if tutBtn then tutBtn.Visible = false end
-            clearHighlight()
-            tutorialGui:Destroy(); tutorialGui=nil
-        end)
+    local idx = tutIndex
+
+    tutCounter.Text = "STEP " .. tutIndex .. " / " .. #tutSteps
+    tutStepText.Text = step.text
+    tutBtnBack.TextColor3 = idx > 1 and C.text or C.muted
+    tutBtnNext.Text = idx >= #tutSteps and "FINISH" or "NEXT"
+
+    if step.page then selectPage(step.page) end
+
+    task.spawn(function()
+        task.wait(0.1)
+        if tutIndex == idx and tutRunning then highlightSwitch(step.sw) end
+    end)
+end
+
+endTutorial = function(markDone)
+    tutRunning = false
+    stopHighlight()
+    if markDone then
+        TUTORIAL_DONE = true
+        saveFile("CXS_tutorial.txt","done")
+        if tutBtn then tutBtn.Visible = false end
     end
-    tutorialGui._stepText.Text = step.text
+    if tutorialGui then pcall(function() tutorialGui:Destroy() end); tutorialGui = nil end
+    if tutHighlightGui then pcall(function() tutHighlightGui:Destroy() end); tutHighlightGui = nil; tutHighlightRing = nil end
+    tutStepText, tutCounter, tutCard, tutBtnBack, tutBtnNext = nil, nil, nil, nil, nil
 end
 
 tutBtn.Activated:Connect(function()
+    if tutRunning then return end
+    tutRunning = true
     tutIndex = 1
-    if currentPage then clearPage(); renderPage("All") end
-    task.wait(0.05)
-    selectPage(tutSteps[1].page)
-    showTutorialStep()
+    ensureTutorialGui()
+    ensureHighlightLayer()
+    renderTutorialStep()
 end)
 
------------------------------------------------------------------ drag / clamp / minimize / close  (FIXED)
+----------------------------------------------------------------- drag / clamp / minimize / close
 
 local function viewport()
     local cam = workspace.CurrentCamera
     return cam and cam.ViewportSize or Vector2.new(900, 650)
 end
 
--- keeps the window reachable: header can never leave the top / bottom / sides,
--- and if the window is taller than the screen you can still scroll it up to see the bottom
 local function clampRoot()
     if not root.Parent then return end
     local vs = viewport()
@@ -1163,7 +1573,6 @@ local function clampRoot()
     end
 end
 
--- drag
 local dragging, dragObj, dragStart, startPos, moved = false, nil, nil, nil, false
 local DRAG_THRESHOLD = 6
 
@@ -1198,7 +1607,7 @@ track(UserInputService.InputChanged:Connect(function(input)
         if delta.Magnitude < DRAG_THRESHOLD then return end
         moved = true
     end
-    local s = scale.Scale -- offsets live inside UIScale, so divide to follow the finger 1:1
+    local s = scale.Scale
     root.Position = UDim2.new(
         startPos.X.Scale, startPos.X.Offset + delta.X / s,
         startPos.Y.Scale, startPos.Y.Offset + delta.Y / s
@@ -1212,7 +1621,6 @@ if camera then
     end))
 end
 
--- floating recenter button (lives in its own gui, always reachable)
 local recenter = make("TextButton", {
     AnchorPoint = Vector2.new(0, 0.5),
     Position = UDim2.new(0, 6, 0.35, 0),
@@ -1232,7 +1640,6 @@ recenter.Activated:Connect(function()
     task.defer(clampRoot)
 end)
 
--- minimize: root is center-anchored, so shift it to keep the header exactly where it was
 local minimized = false
 local function setRootSize(w, h)
     local oldH = root.Size.Y.Offset
@@ -1258,8 +1665,11 @@ gui.Destroying:Connect(function()
     for name, on in pairs(ToggleStates) do
         if on and FeatureHandlers[name] then pcall(FeatureHandlers[name], false) end
     end
-    for _, g in ipairs({touchGui, arrowGui}) do pcall(function() g:Destroy() end) end
+    tutRunning = false
+    stopHighlight()
     if tutorialGui then pcall(function() tutorialGui:Destroy() end) end
+    if tutHighlightGui then pcall(function() tutHighlightGui:Destroy() end) end
+    for _, g in ipairs({touchGui, arrowGui}) do pcall(function() g:Destroy() end) end
     if platformEvent then pcall(function() platformEvent:Destroy() end) end
 end)
 
