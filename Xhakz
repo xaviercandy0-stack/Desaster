@@ -163,6 +163,69 @@ local function nameMatches(name, list)
     return false
 end
 
+-- PERFIL MAGIC: decide si Magic Bullets / Hit All aparecen en este juego
+local MAGIC = {
+    -- juegos puntuales (editar aqui para agregar mas)
+    games = {
+        -- ids = {PlaceId} sirve si el nombre no se detecta (el PlaceId sale en Profile)
+        -- verificados con tus links (PlaceId = start place del juego)
+        {names = {"free fire", "max zone", "zone (max)"}, ids = {128305027942532}, kind = "gun",  label = "Free Fire Zone (MAX)"},
+        {names = {"street life"},                         ids = {71600459831333},  kind = "both", label = "Street Life Remastered"},
+        -- shooters (por nombre)
+        {names = {"arsenal"},                kind = "gun",   label = "Arsenal"},
+        {names = {"rivals"},                 kind = "gun",   label = "Rivals"},
+        {names = {"phantom forces"},         kind = "gun",   label = "Phantom Forces"},
+        {names = {"bad business"},           kind = "gun",   label = "Bad Business"},
+        {names = {"counter blox"},           kind = "gun",   label = "Counter Blox"},
+        {names = {"big paintball"},          kind = "gun",   label = "Big Paintball"},
+        {names = {"strucid"},                kind = "gun",   label = "Strucid"},
+        {names = {"apocalypse rising"},      kind = "both",  label = "Apocalypse Rising"},
+        {names = {"criminality"},            kind = "both",  label = "Criminality"},
+        {names = {"murder mystery"},         kind = "both",  label = "Murder Mystery 2"},
+        -- peleas / hood (por nombre)
+        {names = {"da hood"},                kind = "both",  label = "Da Hood"},
+        {names = {"blox fruits"},            kind = "both",  label = "Blox Fruits"},
+        {names = {"combat warriors"},        kind = "melee", label = "Combat Warriors"},
+        {names = {"strongest battlegrounds"},kind = "melee", label = "The Strongest Battlegrounds"},
+        {names = {"jujutsu shenanigans"},    kind = "melee", label = "Jujutsu Shenanigans"},
+        {names = {"boxing"},                 kind = "melee", label = "Boxing"},
+        {names = {"project slayers"},        kind = "melee", label = "Project Slayers"},
+        {names = {"deepwoken"},              kind = "melee", label = "Deepwoken"},
+    },
+    -- juegos genericos por nombre
+    gunNames   = {"fps","shoot","gun","sniper","arsenal","strucid","bad business","phantom","rivals","counter","zombie","royale","sheriff","murder","mm2","duel","tactical","military","army","soldier","crossfire","warzone","wars","blox strike","survival"},
+    meleeNames = {"fight","brawl","boxing","combat","blade","sword","karate","mma","ninja","anime","battlegrounds","strongest","dojo","jujutsu","arena","gang","hood"},
+    -- nombres de remotes segun tipo
+    gunPat   = {"shoot","fire","bullet","hit","damage","ray","shot","gun","weapon","projectile","tap","click","aim"},
+    meleePat = {"hit","damage","attack","swing","punch","strike","combat","m1","slash","melee","fight","hurt","dmg","stomp","kick","click"},
+}
+function MAGIC.update()
+    local nm = GameInfo.gameName
+    local kind, label
+    for _, g in ipairs(MAGIC.games) do
+        if nameMatches(nm, g.names) or (g.ids and table.find(g.ids, game.PlaceId)) then kind, label = g.kind, g.label; break end
+    end
+    if not kind then
+        local gun = nameMatches(nm, MAGIC.gunNames)
+        local mel = nameMatches(nm, MAGIC.meleeNames)
+        if gun and mel then kind = "both" elseif gun then kind = "gun" elseif mel then kind = "melee" end
+        if kind then label = nm end
+    end
+    if not kind and #GameInfo.tools > 0 and #GameInfo.remotes > 0 then kind, label = "both", nm end
+    if not kind and GameInfo.forceMagic then kind, label = "both", nm end
+
+    local newM
+    if kind then
+        local pats = {}
+        if kind == "gun" or kind == "both" then for _, v in ipairs(MAGIC.gunPat) do table.insert(pats, v) end end
+        if kind == "melee" or kind == "both" then for _, v in ipairs(MAGIC.meleePat) do table.insert(pats, v) end end
+        newM = {kind = kind, label = label, patterns = pats}
+    end
+    local changed = (GameInfo.magic and GameInfo.magic.kind) ~= (newM and newM.kind)
+    GameInfo.magic = newM
+    if changed and GameInfo.onMagic then pcall(GameInfo.onMagic) end
+end
+
 local function resolveAimPart(ch)
     if not ch then return nil end
     for _, n in ipairs({"Head","UpperTorso","Torso","HumanoidRootPart"}) do
@@ -176,23 +239,34 @@ local gameCardLabels = {}
 local refreshGameCard
 
 local function detectGame()
-    pcall(function()
-        local info = MarketplaceService:GetProductInfo(game.PlaceId)
-        if info and info.Name then GameInfo.gameName = tostring(info.Name) end
-    end)
+    for attempt = 1, 4 do
+        pcall(function()
+            local info = MarketplaceService:GetProductInfo(game.PlaceId)
+            if info and info.Name then GameInfo.gameName = tostring(info.Name) end
+        end)
+        if GameInfo.gameName ~= "UNKNOWN" then break end
+        task.wait(1)
+    end
+    if GameInfo.gameName == "UNKNOWN" then
+        pcall(function()
+            local n = tostring(game.Name or "")
+            if n ~= "" and n ~= "Game" and n ~= "Ugc" then GameInfo.gameName = n end
+        end)
+    end
     if nameMatches(GameInfo.gameName, STRICT_NAME_PAT) then GameInfo.strict = true end
     if nameMatches(GameInfo.gameName, TAP_NAME_PAT) then
         GameInfo.tapFire = true
         GameInfo.profile = "TAP"
     end
+    MAGIC.update()
     refreshGameCard()
 end
 
 refreshGameCard = function()
     local g = gameCardLabels
     if not (g.game and g.game.Parent) then return end
-    g.game.Text = "GAME: "..GameInfo.gameName
-    g.profile.Text = "PROFILE: "..GameInfo.profile..(GameInfo.tapFire and "   (TAP FIRE)" or "")..(GameInfo.strict and "   [STRICT]" or "")
+    g.game.Text = "GAME: "..GameInfo.gameName.."   (ID "..tostring(game.PlaceId)..")"
+    g.profile.Text = "PROFILE: "..GameInfo.profile..(GameInfo.tapFire and "   (TAP FIRE)" or "")..(GameInfo.strict and "   [STRICT]" or "")..(GameInfo.magic and ("   [MAGIC: "..GameInfo.magic.kind.."]") or "")
     g.counts.Text = "remotes "..#GameInfo.remotes.."   tools "..#GameInfo.tools.."   scanned "..GameInfo.scanned
     g.state.Text = GameInfo.scanning and "ESCANEANDO..." or (GameInfo.ready and "ADAPTADO" or "PENDIENTE")
     g.state.TextColor3 = GameInfo.scanning and C.yellow or (GameInfo.ready and C.green or C.muted)
@@ -275,6 +349,7 @@ local function scanGame(onProgress, mode)
 
     GameInfo.ready = true
     GameInfo.scanning = false
+    MAGIC.update()
     refreshGameCard()
 end
 
@@ -823,6 +898,160 @@ FeatureHandlers["Aimbot"] = function(on)
     end
 end
 
+-- MAGIC BULLETS: redirige los disparos del juego al objetivo (hook __namecall: remotes de disparo + Raycast)
+-- "Hit All": ademas repite el disparo (FireServer) contra cada enemigo, aunque dispares al piso
+do
+    local MB_RANGE    = 700   -- px desde el centro de pantalla (objetivo principal)
+    local MB_NEAR     = 6     -- studs: valores a menos de esto de tu camara/cuerpo se consideran origen y no se tocan
+    local MB_MAX_ALL  = 8     -- maximo de enemigos por disparo en Hit All
+    local MB_ALL_DIST = 600   -- studs maximos en Hit All
+    local magicOn, magicHooked = false, false
+
+    local function validPart(p)
+        if p == player then return nil end
+        if player.Team and p.Team and player.Team == p.Team then return nil end
+        local ch = p.Character
+        local part = ch and resolveAimPart(ch)
+        local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+        if part and hum and hum.Health > 0 then return part end
+        return nil
+    end
+
+    local function magicTarget()
+        local cam = workspace.CurrentCamera
+        if not cam then return nil end
+        local t = aimbotTarget
+        if t then
+            local part = validPart(t)
+            if part then return part end
+        end
+        local center = cam.ViewportSize / 2
+        local best, bestD = nil, MB_RANGE
+        for _, p in ipairs(Players:GetPlayers()) do
+            local part = validPart(p)
+            if part then
+                local d = screenDistTo(cam, part.Position, center)
+                if d and d < bestD then best, bestD = part, d end
+            end
+        end
+        return best
+    end
+
+    local function magicAll(first)
+        local list = {first}
+        local hrp = getHRP()
+        for _, p in ipairs(Players:GetPlayers()) do
+            if #list >= MB_MAX_ALL then break end
+            local part = validPart(p)
+            if part and part ~= first and (not hrp or (part.Position - hrp.Position).Magnitude <= MB_ALL_DIST) then
+                list[#list + 1] = part
+            end
+        end
+        return list
+    end
+
+    local function rewrite(args, part, camPos, hrpPos)
+        local out = {n = args.n}
+        local ch = player.Character
+        for i = 1, args.n do
+            local a = args[i]
+            local ty = typeof(a)
+            out[i] = a
+            if ty == "Vector3" then
+                if (a - camPos).Magnitude > MB_NEAR and (not hrpPos or (a - hrpPos).Magnitude > MB_NEAR) then
+                    out[i] = part.Position
+                end
+            elseif ty == "CFrame" then
+                if (a.Position - camPos).Magnitude > MB_NEAR and (not hrpPos or (a.Position - hrpPos).Magnitude > MB_NEAR) then
+                    out[i] = CFrame.new(part.Position)
+                end
+            elseif ty == "Instance" and a:IsA("BasePart") and not (ch and a:IsDescendantOf(ch)) then
+                out[i] = part
+            elseif ty == "Instance" and a:IsA("Humanoid") and not (ch and a:IsDescendantOf(ch)) then
+                local h = part.Parent and part.Parent:FindFirstChildOfClass("Humanoid")
+                if h then out[i] = h end
+            elseif ty == "Instance" and a:IsA("Model") and a ~= ch and a:FindFirstChildOfClass("Humanoid") then
+                if part.Parent then out[i] = part.Parent end
+            elseif ty == "Instance" and a:IsA("Player") and a ~= player then
+                local tp = part.Parent and Players:GetPlayerFromCharacter(part.Parent)
+                if tp then out[i] = tp end
+            end
+        end
+        return out
+    end
+
+    local function installMagic()
+        if magicHooked then return true end
+        if not (hookmetamethod and getnamecallmethod and checkcaller) then return false end
+        local wrap = newcclosure or function(f) return f end
+        local ok = pcall(function()
+            local old
+            old = hookmetamethod(game, "__namecall", wrap(function(self, ...)
+                if magicOn and not checkcaller() then
+                    local m = getnamecallmethod()
+                    local cam = workspace.CurrentCamera
+                    if cam and (m == "FireServer" or m == "InvokeServer") then
+                        if typeof(self) == "Instance" and nameMatches(self.Name, (GameInfo.magic and GameInfo.magic.patterns) or SCAN_REMOTE_PAT) then
+                            local part = magicTarget()
+                            if part then
+                                local args = table.pack(...)
+                                local camPos = cam.CFrame.Position
+                                local hrp = getHRP()
+                                local hrpPos = hrp and hrp.Position
+                                if m == "FireServer" and ToggleStates["Hit All"] == true then
+                                    local list = magicAll(part)
+                                    for k = #list, 2, -1 do
+                                        local a2 = rewrite(args, list[k], camPos, hrpPos)
+                                        -- self.FireServer (por indice) no vuelve a pasar por este hook
+                                        pcall(self.FireServer, self, table.unpack(a2, 1, a2.n))
+                                    end
+                                end
+                                local a1 = rewrite(args, part, camPos, hrpPos)
+                                return old(self, table.unpack(a1, 1, a1.n))
+                            end
+                        end
+                    elseif cam and m == "Raycast" and self == workspace then
+                        local origin, dir = ...
+                        if typeof(origin) == "Vector3" and typeof(dir) == "Vector3"
+                            and dir.Magnitude > 40 and (origin - cam.CFrame.Position).Magnitude < 20 then
+                            local part = magicTarget()
+                            if part then
+                                return old(self, origin, (part.Position - origin).Unit * dir.Magnitude, select(3, ...))
+                            end
+                        end
+                    end
+                end
+                return old(self, ...)
+            end))
+        end)
+        magicHooked = ok
+        return ok
+    end
+
+    FeatureHandlers["Magic Bullets"] = function(on)
+        if on and not GameInfo.magic then
+            toast("Magic Bullets: este juego no es de disparos/peleas")
+            task.defer(function() setToggle("Magic Bullets", false, true) end)
+            return
+        end
+        if on and not installMagic() then
+            toast("Magic Bullets: tu executor no tiene hookmetamethod")
+            task.defer(function() setToggle("Magic Bullets", false, true) end)
+            return
+        end
+        magicOn = on
+    end
+end
+
+FeatureHandlers["Force Magic"] = function(on)
+    GameInfo.forceMagic = on
+    MAGIC.update()
+    if not on and not GameInfo.magic then
+        if ToggleStates["Magic Bullets"] then setToggle("Magic Bullets", false) end
+        if ToggleStates["Hit All"] then setToggle("Hit All", false) end
+    end
+end
+
 FeatureHandlers["Target Marker"] = function(on)
     if not on and targetHL then targetHL:Destroy(); targetHL=nil end
 end
@@ -1326,7 +1555,10 @@ local function renderPageInner(name)
         featureCard(currentPage,"VISUAL OPTIONS",{"ESP Players","ESP Boxes","Tracers","Player Names","Health Display","Behind Arrows"},0,58,300,250)
         addEspPreview(currentPage,315,58,210,250)
     elseif name == "Combat" then
-        featureCard(currentPage,"COMBAT OPTIONS",{"Aimbot","Tap Fire","Sticky Aim","Ignore Knocked","Hitbox Preview","Auto Clicker","Target Marker","Stealth"},0,58,300,300)
+        local combatList = {"Aimbot","Tap Fire","Sticky Aim","Ignore Knocked","Hitbox Preview","Auto Clicker"}
+        if GameInfo.magic then table.insert(combatList,"Magic Bullets"); table.insert(combatList,"Hit All") end
+        table.insert(combatList,"Target Marker"); table.insert(combatList,"Stealth")
+        featureCard(currentPage,"COMBAT OPTIONS",combatList,0,58,300,43+(#combatList-1)*29+37)
     elseif name == "Movement" then
         featureCard(currentPage,"MOVEMENT OPTIONS",{"Fly","High Jump","Dash","No Clip","Speed Boost"},0,58,300,220)
     elseif name == "Teleports" then
@@ -1351,7 +1583,7 @@ local function renderPageInner(name)
         remLbl.Font = Enum.Font.Code
         refreshGameCard()
     elseif name == "Settings" then
-        featureCard(currentPage,"INTERFACE SETTINGS",{"Show UI","Compact Mode","Sound Effects","Remember Position"},0,58,300,220)
+        featureCard(currentPage,"INTERFACE SETTINGS",{"Show UI","Compact Mode","Sound Effects","Remember Position","Force Magic"},0,58,300,250)
     end
     text(currentPage,"TAP A SWITCH TO ACTIVATE THAT FEATURE",9,C.muted,UDim2.new(0,2,1,-18),UDim2.new(1,-4,0,15),false)
 
@@ -1384,7 +1616,9 @@ local function renderPage(name)
     end
 end
 
+local currentTab
 local function selectPage(name)
+    currentTab = name
     for tab,b in pairs(navButtons) do
         local on = tab==name
         TweenService:Create(b.face,TweenInfo.new(0.12),{BackgroundColor3=on and C.red or C.key,TextColor3=on and Color3.new(1,1,1) or C.muted}):Play()
@@ -1420,6 +1654,7 @@ round(footer,7); bevel(footer); gradient(footer,190,255)
 text(footer,"UPDATE CHANNEL",8,C.red,UDim2.fromOffset(8,2),UDim2.new(1,-16,0,13))
 footerStatus = text(footer,"N MODS",11,C.text,UDim2.fromOffset(8,15),UDim2.new(1,-16,0,18))
 
+GameInfo.onMagic = function() if currentTab == "Combat" then renderPage("Combat") end end
 selectPage("All")
 buildThrottle = false
 setLoad(96, "CALIBRANDO")
@@ -1501,6 +1736,8 @@ local tutSteps = {
     {page="Combat", sw="Tap Fire", text="TAP FIRE\n\nPara juegos donde se dispara tocando la pantalla, como Duels. Se activa solo al detectar el juego."},
     {page="Combat", sw="Sticky Aim", text="STICKY AIM\n\nCon esto apagado el aimbot cambia de enemigo rápido. Encendido se queda clavado en uno hasta que muera o desaparezca."},
     {page="Combat", sw="Auto Clicker", text="AUTO CLICKER\n\nDispara solo cuando detecta un enemigo. Nunca dispara a compañeros de equipo."},
+    {page="Combat", sw="Magic Bullets", text="MAGIC BULLETS\n\nRedirige tus disparos al enemigo más cercano a la mira, aunque no apuntes bien. Funciona en juegos con remotes de disparo o Raycast y necesita executor con hookmetamethod. Solo aparece en juegos de disparos o peleas."},
+    {page="Combat", sw="Hit All", text="HIT ALL\n\nCon Magic Bullets encendido, cada disparo se repite contra todos los enemigos (máx. 8). Puedes disparar al piso y les llega a todos. Solo funciona en juegos donde el disparo pasa por un remote, y solo aparece en juegos de disparos o peleas."},
     {page="Combat", sw="Stealth", text="STEALTH\n\nModo discreto: rampa de velocidad, vuelo por CFrame, teleports escalonados y god mode suave. Se activa solo en Duels y Steal a Brainrot."},
     {page="Movement", sw="Fly", text="FLY\n\nVuelas. Usa el joystick para moverte en horizontal, y los botones ↑ ↓ para subir y bajar."},
     {page="Movement", sw="No Clip", text="NO CLIP\n\nAtraviesas paredes y objetos sólidos."},
