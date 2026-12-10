@@ -397,7 +397,6 @@ gui.Destroying:Connect(function()
 end)
 
 local scale = make("UIScale",{Scale=1},gui)
-local introScale = make("UIScale",{Scale=0.94},gui)
 local camera = workspace.CurrentCamera
 local function updateScale()
     local v = camera and camera.ViewportSize or Vector2.new(900,650)
@@ -433,7 +432,7 @@ local tutBtn = make("TextButton",{Position=UDim2.fromOffset(312,14),Size=UDim2.f
 round(tutBtn,7); bevel(tutBtn)
 if TUTORIAL_DONE then tutBtn.Visible = false end
 
-text(header,"v2.1.0  •  "..PLATFORM,10,C.muted,UDim2.new(1,-270,0,10),UDim2.fromOffset(175,34),true,Enum.TextXAlignment.Right)
+local verLbl = text(header,"v2.1.0  •  "..PLATFORM,10,C.muted,UDim2.new(1,-270,0,10),UDim2.fromOffset(175,34),true,Enum.TextXAlignment.Right)
 
 local function headerButton(caption,x,color)
     local _,face = button3d(header,{Position=UDim2.new(1,x,0,11),Size=UDim2.fromOffset(34,34),Text=caption,TextSize=17,TextColor=color or C.text,Color=C.key,Radius=7})
@@ -464,18 +463,18 @@ text(profile,"ACCOUNT",9,C.red,UDim2.fromOffset(10,78),UDim2.fromOffset(55,16))
 text(profile,"Roblox profile",10,C.muted,UDim2.fromOffset(68,76),UDim2.new(1,-76,0,18),false)
 
 text(sidebar,"MAIN MENU",10,C.muted,UDim2.fromOffset(14,130),UDim2.new(1,-25,0,20))
-local nav = make("Frame",{Position=UDim2.fromOffset(9,152),Size=UDim2.new(1,-18,0,300),BackgroundTransparency=1},sidebar)
+local nav = make("ScrollingFrame",{Position=UDim2.fromOffset(9,152),Size=UDim2.new(1,-18,1,-206),BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,ScrollBarImageColor3=C.red,CanvasSize=UDim2.new(0,0,0,0),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollingDirection=Enum.ScrollingDirection.Y,ElasticBehavior=Enum.ElasticBehavior.Never},sidebar)
 make("UIListLayout",{Padding=UDim.new(0,2),SortOrder=Enum.SortOrder.LayoutOrder},nav)
 
 local navButtons = {}
-local pageHolder = make("Frame",{Position=UDim2.fromOffset(12,48),Size=UDim2.new(1,-24,1,-60),BackgroundTransparency=1,ClipsDescendants=true},content)
+local pageHolder = make("ScrollingFrame",{Position=UDim2.fromOffset(12,48),Size=UDim2.new(1,-24,1,-60),BackgroundTransparency=1,BorderSizePixel=0,ClipsDescendants=true,ScrollBarThickness=4,ScrollBarImageColor3=C.red,CanvasSize=UDim2.new(0,0,0,0),ScrollingDirection=Enum.ScrollingDirection.XY,ElasticBehavior=Enum.ElasticBehavior.Never},content)
 local currentPage, viewConn, pageSections = nil, nil, {}
 
 local function clearPage()
     if viewConn then viewConn:Disconnect() viewConn=nil end
     if currentPage then currentPage:Destroy() end
     pageSections = {}
-    currentPage = make("Frame",{Size=UDim2.fromScale(1,1),BackgroundTransparency=1},pageHolder)
+    currentPage = make("Frame",{Size=UDim2.fromOffset(PLAT.baseW,PLAT.baseH),BackgroundTransparency=1},pageHolder)
 end
 
 local function section(parent,titleText,x,y,w,h)
@@ -1356,12 +1355,23 @@ local function renderPageInner(name)
     end
     text(currentPage,"TAP A SWITCH TO ACTIVATE THAT FEATURE",9,C.muted,UDim2.new(0,2,1,-18),UDim2.new(1,-4,0,15),false)
 
+    -- canvas = extent of the sections, so the page scrolls when it doesn't fit
+    local cw, chh = 300, 0
+    for _, wrap in ipairs(pageSections) do
+        cw  = math.max(cw,  wrap.Position.X.Offset + wrap.Size.X.Offset)
+        chh = math.max(chh, wrap.Position.Y.Offset + wrap.Size.Y.Offset)
+    end
+    chh = chh + 26
+    currentPage.Size = UDim2.fromOffset(cw + 4, chh)
+    pageHolder.CanvasSize = UDim2.fromOffset(cw + 4, chh)
+    pageHolder.CanvasPosition = Vector2.new(0, 0)
+
     for i, wrap in ipairs(pageSections) do
-        wrap.GroupTransparency = 1
-        wrap.Position = wrap.Position + UDim2.fromOffset(12, 0)
+        local target = wrap.Position
+        wrap.Position = target + UDim2.fromOffset(12, 0)
         task.delay(0.035 * (i - 1), function()
             if wrap and wrap.Parent then
-                TweenService:Create(wrap, EASE_OUT, {GroupTransparency = 0, Position = wrap.Position - UDim2.fromOffset(12, 0)}):Play()
+                TweenService:Create(wrap, EASE_OUT, {Position = target}):Play()
             end
         end)
     end
@@ -1416,9 +1426,11 @@ setLoad(96, "CALIBRANDO")
 task.wait(0.1)
 finishLoading()
 
-main.GroupTransparency = 1
-TweenService:Create(main, EASE_OUT, {GroupTransparency = 0}):Play()
-TweenService:Create(introScale, EASE_OUT, {Scale = 1}):Play()
+do
+    local targetScale = scale.Scale
+    scale.Scale = targetScale * 0.94
+    TweenService:Create(scale, EASE_OUT, {Scale = targetScale}):Play()
+end
 
 -- HUD vivo
 task.spawn(function()
@@ -1711,12 +1723,16 @@ recenter.Activated:Connect(function()
 end)
 
 local minimized = false
+local prevW = PLAT.baseW
 minimize.Activated:Connect(function()
     minimized = not minimized
     body.Visible = not minimized
+    verLbl.Visible = not minimized
+    tutBtn.Visible = (not minimized) and (not TUTORIAL_DONE)
     local oldH = root.Size.Y.Offset
-    local newH = minimized and 50 or PLAT.baseH
-    root.Size = UDim2.fromOffset(minimized and 360 or PLAT.baseW, newH)
+    local newH = minimized and 58 or PLAT.baseH
+    if minimized then prevW = root.Size.X.Offset end
+    root.Size = UDim2.fromOffset(minimized and 400 or prevW, newH)
     root.Position = root.Position + UDim2.fromOffset(0, (newH - oldH) / 2)
     minimize.Text = minimized and "+" or "—"
     task.defer(clampRoot)
