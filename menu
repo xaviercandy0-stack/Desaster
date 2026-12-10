@@ -1,0 +1,452 @@
+-- CXS PANEL | MOD MENU
+-- Delta Executor-compatible visual-only Roblox UI for mobile touch screens.
+-- No game modifications, exploits, ESP, aiming, movement, or other gameplay functions.
+-- Tabs change pages; switches animate visually only and never change gameplay.
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+
+-- Prefer the executor UI container, then fall back to CoreGui / PlayerGui.
+local uiParent
+pcall(function()
+    if typeof(gethui) == "function" then uiParent = gethui() end
+end)
+if not uiParent then
+    pcall(function() uiParent = game:GetService("CoreGui") end)
+end
+if not uiParent then uiParent = player:WaitForChild("PlayerGui") end
+
+local old = uiParent:FindFirstChild("CXS_PANEL_VISUAL")
+if old then old:Destroy() end
+
+local C = {
+    bg = Color3.fromRGB(25, 25, 27),       -- charcoal, not pure black
+    panel = Color3.fromRGB(30, 29, 31),
+    inset = Color3.fromRGB(23, 23, 25),
+    red = Color3.fromRGB(220, 38, 48),
+    redDark = Color3.fromRGB(105, 25, 31),
+    text = Color3.fromRGB(242, 239, 239),
+    muted = Color3.fromRGB(158, 151, 153),
+    line = Color3.fromRGB(65, 43, 46),
+    green = Color3.fromRGB(115, 180, 125),
+}
+
+local function make(class, props, parent)
+    local obj = Instance.new(class)
+    for k, v in pairs(props or {}) do obj[k] = v end
+    obj.Parent = parent
+    return obj
+end
+
+local function round(obj, radius)
+    make("UICorner", {CornerRadius = UDim.new(0, radius or 8)}, obj)
+end
+
+local function outline(obj, color, thickness, transparency)
+    make("UIStroke", {
+        Color = color or C.line,
+        Thickness = thickness or 1,
+        Transparency = transparency or 0
+    }, obj)
+end
+
+local function text(parent, value, size, color, pos, dim, bold, xalign)
+    return make("TextLabel", {
+        BackgroundTransparency = 1,
+        Text = value,
+        TextColor3 = color or C.text,
+        TextSize = size or 14,
+        Font = bold == false and Enum.Font.Gotham or Enum.Font.GothamBold,
+        TextXAlignment = xalign or Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        Position = pos or UDim2.new(),
+        Size = dim or UDim2.new(1, 0, 0, 24),
+        TextTruncate = Enum.TextTruncate.AtEnd
+    }, parent)
+end
+
+local gui = make("ScreenGui", {
+    Name = "CXS_PANEL_VISUAL",
+    ResetOnSpawn = false,
+    IgnoreGuiInset = true,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+}, uiParent)
+
+-- Main window: scales down for tablet / phone screens.
+local scale = make("UIScale", {Scale = 1}, gui)
+local camera = workspace.CurrentCamera
+local function updateScale()
+    local v = camera and camera.ViewportSize or Vector2.new(900, 650)
+    scale.Scale = math.clamp(math.min(v.X / 900, v.Y / 650), 0.62, 1)
+end
+updateScale()
+if camera then
+    camera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
+end
+
+local main = make("Frame", {
+    Name = "Main",
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5),
+    Size = UDim2.fromOffset(860, 590),
+    BackgroundColor3 = C.bg,
+    BorderSizePixel = 0,
+    ClipsDescendants = true
+}, gui)
+round(main, 13)
+outline(main, C.red, 1.5)
+
+-- Header
+local header = make("Frame", {
+    Size = UDim2.new(1, 0, 0, 58),
+    BackgroundColor3 = Color3.fromRGB(19, 19, 21),
+    BorderSizePixel = 0
+}, main)
+text(header, "CXS", 27, C.red, UDim2.fromOffset(18, 7), UDim2.fromOffset(64, 42))
+text(header, "PANEL  |  MOD MENU", 17, C.text,
+    UDim2.fromOffset(82, 9), UDim2.fromOffset(280, 38))
+text(header, "VISUAL BUILD  •  v1.0.0", 10, C.muted,
+    UDim2.new(1, -270, 0, 10), UDim2.fromOffset(175, 34), true, Enum.TextXAlignment.Right)
+
+local function headerButton(caption, x, color)
+    local b = make("TextButton", {
+        Position = UDim2.new(1, x, 0, 12),
+        Size = UDim2.fromOffset(34, 32),
+        BackgroundColor3 = C.panel,
+        Text = caption,
+        TextColor3 = color or C.text,
+        TextSize = 17,
+        Font = Enum.Font.GothamBold,
+        AutoButtonColor = true
+    }, header)
+    round(b, 7)
+    outline(b, C.line, 1)
+    return b
+end
+local minimize = headerButton("—", -83)
+local close = headerButton("×", -43, C.red)
+
+-- Body layout
+local body = make("Frame", {
+    Position = UDim2.fromOffset(12, 70),
+    Size = UDim2.new(1, -24, 1, -82),
+    BackgroundTransparency = 1
+}, main)
+
+local sidebar = make("Frame", {
+    Size = UDim2.new(0, 190, 1, 0),
+    BackgroundColor3 = C.panel,
+    BorderSizePixel = 0
+}, body)
+round(sidebar, 10)
+outline(sidebar, C.line, 1)
+
+local content = make("Frame", {
+    Position = UDim2.new(0, 202, 0, 0),
+    Size = UDim2.new(1, -202, 1, 0),
+    BackgroundColor3 = C.panel,
+    BorderSizePixel = 0
+}, body)
+round(content, 10)
+outline(content, C.line, 1)
+
+-- Profile card
+local profile = make("Frame", {
+    Position = UDim2.fromOffset(10, 10),
+    Size = UDim2.new(1, -20, 0, 112),
+    BackgroundColor3 = C.inset,
+    BorderSizePixel = 0
+}, sidebar)
+round(profile, 9)
+outline(profile, C.line, 1)
+
+local avatar = make("ImageLabel", {
+    Position = UDim2.fromOffset(10, 12),
+    Size = UDim2.fromOffset(58, 58),
+    BackgroundColor3 = C.bg,
+    Image = "",
+    ScaleType = Enum.ScaleType.Crop
+}, profile)
+round(avatar, 10)
+outline(avatar, C.redDark, 1)
+
+-- Load the local player's Roblox avatar thumbnail when available.
+task.spawn(function()
+    local ok, image = pcall(function()
+        return Players:GetUserThumbnailAsync(
+            player.UserId,
+            Enum.ThumbnailType.AvatarBust,
+            Enum.ThumbnailSize.Size150x150
+        )
+    end)
+    if ok and avatar.Parent then avatar.Image = image end
+end)
+
+text(profile, player.DisplayName, 13, C.text,
+    UDim2.fromOffset(78, 10), UDim2.new(1, -86, 0, 23))
+text(profile, "@" .. player.Name, 10, C.muted,
+    UDim2.fromOffset(78, 32), UDim2.new(1, -86, 0, 20), false)
+text(profile, "ACCOUNT", 9, C.red,
+    UDim2.fromOffset(10, 78), UDim2.fromOffset(55, 16))
+text(profile, "Roblox profile", 10, C.muted,
+    UDim2.fromOffset(68, 76), UDim2.new(1, -76, 0, 18), false)
+
+text(sidebar, "MAIN MENU", 10, C.muted,
+    UDim2.fromOffset(14, 132), UDim2.new(1, -25, 0, 20))
+
+local nav = make("Frame", {
+    Position = UDim2.fromOffset(9, 157),
+    Size = UDim2.new(1, -18, 0, 300),
+    BackgroundTransparency = 1
+}, sidebar)
+
+local navList = make("UIListLayout", {
+    Padding = UDim.new(0, 5),
+    SortOrder = Enum.SortOrder.LayoutOrder
+}, nav)
+
+local pageNames = {"All", "Player", "Visuals", "Combat", "Movement", "Teleports", "Misc", "Settings"}
+local navButtons = {}
+
+-- Page area
+local pageHolder = make("Frame", {
+    Position = UDim2.fromOffset(12, 12),
+    Size = UDim2.new(1, -24, 1, -24),
+    BackgroundTransparency = 1
+}, content)
+
+local currentPage
+local function clearPage()
+    if currentPage then currentPage:Destroy() end
+    currentPage = make("Frame", {
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1
+    }, pageHolder)
+end
+
+local function section(parent, titleText, x, y, w, h)
+    local box = make("Frame", {
+        Position = UDim2.fromOffset(x, y),
+        Size = UDim2.fromOffset(w, h),
+        BackgroundColor3 = C.inset,
+        BorderSizePixel = 0
+    }, parent)
+    round(box, 9)
+    outline(box, C.line, 1)
+    text(box, titleText, 13, C.red,
+        UDim2.fromOffset(13, 7), UDim2.new(1, -26, 0, 24))
+    local line = make("Frame", {
+        Position = UDim2.fromOffset(13, 35),
+        Size = UDim2.new(1, -26, 0, 1),
+        BackgroundColor3 = C.line,
+        BorderSizePixel = 0
+    }, box)
+    return box
+end
+
+local function fakeToggle(parent, caption, x, y, width)
+    text(parent, caption, 11, C.text,
+        UDim2.fromOffset(x, y), UDim2.fromOffset(width - 48, 27), false)
+    local track = make("TextButton", {
+        Position = UDim2.fromOffset(x + width - 43, y + 5),
+        Size = UDim2.fromOffset(34, 17),
+        BackgroundColor3 = Color3.fromRGB(62, 59, 61),
+        BorderSizePixel = 0,
+        Text = "",
+        AutoButtonColor = false
+    }, parent)
+    round(track, 20)
+    local knob = make("Frame", {
+        Position = UDim2.fromOffset(2, 2),
+        Size = UDim2.fromOffset(13, 13),
+        BackgroundColor3 = C.text,
+        BorderSizePixel = 0
+    }, track)
+    round(knob, 20)
+
+    local enabled = false
+    track.Activated:Connect(function()
+        enabled = not enabled
+        TweenService:Create(track, TweenInfo.new(0.12), {
+            BackgroundColor3 = enabled and C.red or Color3.fromRGB(62, 59, 61)
+        }):Play()
+        TweenService:Create(knob, TweenInfo.new(0.12), {
+            Position = enabled and UDim2.fromOffset(19, 2) or UDim2.fromOffset(2, 2)
+        }):Play()
+    end)
+    -- Visual state only: this switch never changes gameplay.
+end
+
+local function featureCard(parent, titleText, entries, x, y, w, h)
+    local box = section(parent, titleText, x, y, w, h)
+    for i, entry in ipairs(entries) do
+        fakeToggle(box, entry, 13, 43 + (i - 1) * 29, w - 26)
+    end
+    return box
+end
+
+local function addEspPreview(parent, x, y, w, h)
+    local box = section(parent, "ESP PREVIEW", x, y, w, h)
+    local stage = make("Frame", {
+        Position = UDim2.fromOffset(12, 45),
+        Size = UDim2.new(1, -24, 1, -57),
+        BackgroundColor3 = Color3.fromRGB(17, 17, 19),
+        BorderSizePixel = 0
+    }, box)
+    round(stage, 7)
+    local silhouette = make("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.52),
+        Size = UDim2.fromOffset(43, 75),
+        BackgroundColor3 = Color3.fromRGB(75, 72, 75),
+        BorderSizePixel = 0
+    }, stage)
+    round(silhouette, 8)
+    local head = make("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0),
+        Position = UDim2.new(0.5, 0, 0, -17),
+        Size = UDim2.fromOffset(27, 27),
+        BackgroundColor3 = Color3.fromRGB(125, 119, 122),
+        BorderSizePixel = 0
+    }, silhouette)
+    round(head, 20)
+    local frame = make("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.52),
+        Size = UDim2.fromOffset(75, 112),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0
+    }, stage)
+    outline(frame, C.red, 2)
+    text(stage, "TARGET: PLAYER", 9, C.red,
+        UDim2.new(0, 6, 1, -20), UDim2.new(1, -12, 0, 14), true, Enum.TextXAlignment.Center)
+end
+
+local function renderPage(name)
+    clearPage()
+    text(currentPage, name == "All" and "ALL FEATURES" or string.upper(name),
+        23, C.text, UDim2.fromOffset(2, 0), UDim2.new(1, -4, 0, 34))
+    text(currentPage, "CXS PANEL  /  VISUAL INTERFACE",
+        9, C.muted, UDim2.fromOffset(3, 31), UDim2.new(1, -6, 0, 18), false)
+
+    if name == "All" then
+        local leftW = 255
+        featureCard(currentPage, "PLAYER", {"God Mode", "Infinite Stamina", "Walk Speed", "Jump Power"},
+            0, 58, leftW, 170)
+        featureCard(currentPage, "VISUALS", {"ESP Players", "ESP Boxes", "Tracers", "Player Names"},
+            0, 239, leftW, 170)
+        featureCard(currentPage, "COMBAT", {"Aim Assist", "Hitbox Preview", "Auto Clicker"},
+            267, 58, 255, 140)
+        featureCard(currentPage, "MOVEMENT", {"Fly", "High Jump", "Dash", "No Clip"},
+            267, 209, 255, 140)
+        addEspPreview(currentPage, 534, 58, 88, 351)
+    elseif name == "Player" then
+        featureCard(currentPage, "PLAYER OPTIONS", {"God Mode", "Infinite Stamina", "Walk Speed", "Jump Power", "Reset Character"},
+            0, 58, 300, 220)
+    elseif name == "Visuals" then
+        featureCard(currentPage, "VISUAL OPTIONS", {"ESP Players", "ESP Boxes", "Tracers", "Player Names", "Health Display"},
+            0, 58, 300, 220)
+        addEspPreview(currentPage, 315, 58, 210, 220)
+    elseif name == "Combat" then
+        featureCard(currentPage, "COMBAT OPTIONS", {"Aim Assist", "Hitbox Preview", "Auto Clicker", "Target Marker"},
+            0, 58, 300, 190)
+    elseif name == "Movement" then
+        featureCard(currentPage, "MOVEMENT OPTIONS", {"Fly", "High Jump", "Dash", "No Clip", "Speed Boost"},
+            0, 58, 300, 220)
+    elseif name == "Teleports" then
+        featureCard(currentPage, "POSITION SLOTS", {"Save Position 1", "Save Position 2", "Saved Location 1", "Saved Location 2"},
+            0, 58, 300, 190)
+    elseif name == "Misc" then
+        featureCard(currentPage, "EXTRA OPTIONS", {"Anti AFK", "Auto Reconnect", "Performance Display", "Notifications"},
+            0, 58, 300, 190)
+    elseif name == "Settings" then
+        featureCard(currentPage, "INTERFACE SETTINGS", {"Show UI", "Compact Mode", "Sound Effects", "Remember Position"},
+            0, 58, 300, 190)
+    end
+
+    text(currentPage, "VISUAL DEMO ONLY  •  SWITCHES ARE INACTIVE",
+        9, C.muted, UDim2.new(0, 2, 1, -18), UDim2.new(1, -4, 0, 15), false)
+end
+
+local function selectPage(name)
+    for tabName, button in pairs(navButtons) do
+        button.BackgroundColor3 = tabName == name and C.red or C.inset
+        button.TextColor3 = tabName == name and Color3.new(1,1,1) or C.muted
+    end
+    renderPage(name)
+end
+
+for i, name in ipairs(pageNames) do
+    local button = make("TextButton", {
+        Name = name .. "Tab",
+        Size = UDim2.new(1, 0, 0, 34),
+        BackgroundColor3 = C.inset,
+        Text = (name == "All" and "▦   " or "›   ") .. name,
+        TextColor3 = C.muted,
+        TextSize = 12,
+        Font = Enum.Font.GothamBold,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        AutoButtonColor = true,
+        LayoutOrder = i
+    }, nav)
+    round(button, 7)
+    make("UIPadding", {PaddingLeft = UDim.new(0, 11)}, button)
+    navButtons[name] = button
+    button.Activated:Connect(function() selectPage(name) end)
+end
+
+local footer = make("Frame", {
+    Position = UDim2.new(0, 10, 1, -48),
+    Size = UDim2.new(1, -20, 0, 38),
+    BackgroundColor3 = C.inset,
+    BorderSizePixel = 0
+}, sidebar)
+round(footer, 7)
+text(footer, "UPDATE CHANNEL", 8, C.red,
+    UDim2.fromOffset(8, 2), UDim2.new(1, -16, 0, 13))
+text(footer, "N MODS", 11, C.text,
+    UDim2.fromOffset(8, 15), UDim2.new(1, -16, 0, 18))
+
+selectPage("All")
+
+-- Drag window with mouse or touch.
+local dragging, dragInput, dragStart, startPos
+header.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = main.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then dragging = false end
+        end)
+    end
+end)
+header.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch then
+        dragInput = input
+    end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and (input == dragInput or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - dragStart
+        main.Position = UDim2.new(
+            startPos.X.Scale, startPos.X.Offset + delta.X,
+            startPos.Y.Scale, startPos.Y.Offset + delta.Y
+        )
+    end
+end)
+
+local minimized = false
+minimize.Activated:Connect(function()
+    minimized = not minimized
+    body.Visible = not minimized
+    main.Size = minimized and UDim2.fromOffset(860, 58) or UDim2.fromOffset(860, 590)
+    minimize.Text = minimized and "+" or "—"
+end)
+close.Activated:Connect(function() gui:Destroy() end)
+
