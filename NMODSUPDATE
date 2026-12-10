@@ -1,4 +1,4 @@
--- CXS PANEL v1.9.0 — HUD BAR, GROUPED NAV, PAGE ANIM, GAME SCAN, ANTI-REC
+-- CXS PANEL v2.0.1 — CARGA LIGERA, ANTI-KICK/REJOIN, STRICT, HUD BAR
 local Players           = game:GetService("Players")
 local UserInputService  = game:GetService("UserInputService")
 local TweenService      = game:GetService("TweenService")
@@ -6,6 +6,7 @@ local RunService        = game:GetService("RunService")
 local VirtualUser       = game:GetService("VirtualUser")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local MarketplaceService = game:GetService("MarketplaceService")
+local TeleportService   = game:GetService("TeleportService")
 
 local player = Players.LocalPlayer
 
@@ -31,7 +32,6 @@ local C = {
 }
 
 local EASE_OUT = TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-local EASE_IN  = TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 
 local conns = {}
 local function track(c) conns[#conns+1]=c return c end
@@ -89,13 +89,11 @@ local function saveFile(name, data)
     pcall(function() if writefile then writefile(name, data) end end)
 end
 
------------------------------------------------------------------ LOADING SCREEN
+----------------------------------------------------------------- LOADING
 local loadGui, loadBg, loadBar, loadPct, loadStep
 local function setLoad(pct, stepText)
     pct = math.clamp(pct, 0, 100)
-    if loadBar then
-        TweenService:Create(loadBar, TweenInfo.new(0.18), {Size = UDim2.new(pct/100, 0, 1, 0)}):Play()
-    end
+    if loadBar then TweenService:Create(loadBar, TweenInfo.new(0.12), {Size = UDim2.new(pct/100, 0, 1, 0)}):Play() end
     if loadPct then loadPct.Text = tostring(math.floor(pct)).."%" end
     if stepText and loadStep then loadStep.Text = stepText end
 end
@@ -125,17 +123,17 @@ end
 local function finishLoading()
     if not (loadGui and loadGui.Parent) then return end
     setLoad(100, "LISTO")
-    task.delay(0.4, function()
+    task.delay(0.3, function()
         if not (loadGui and loadGui.Parent) then return end
-        TweenService:Create(loadBg, TweenInfo.new(0.35), {BackgroundTransparency=1}):Play()
-        task.wait(0.4)
+        TweenService:Create(loadBg, TweenInfo.new(0.28), {BackgroundTransparency=1}):Play()
+        task.wait(0.3)
         if loadGui and loadGui.Parent then loadGui:Destroy() end
     end)
 end
 
 ----------------------------------------------------------------- GAME PROFILE + SCANNER
 local GameInfo = {
-    profile = "CLICK", tapFire = false, gameName = "UNKNOWN",
+    profile = "CLICK", tapFire = false, strict = false, gameName = "UNKNOWN",
     remotes = {}, tools = {}, scanned = 0, hasFireButton = false,
     ready = false, scanning = false,
 }
@@ -143,6 +141,7 @@ local GameInfo = {
 local SCAN_REMOTE_PAT = {"shoot","fire","tap","click","hit","damage","attack","swing","bullet","ray","aim"}
 local SCAN_TOOL_PAT   = {"gun","pistol","revolver","sheriff","sniper","rifle","shotgun","bow","knife","sword","bat","assassin","deagle","smg","blaster"}
 local TAP_NAME_PAT    = {"duel","sheriff","assassin","tap to shoot","flick","tap shoot"}
+local STRICT_NAME_PAT = {"duel","brainrot","steal a brainrot"}
 
 local function nameMatches(name, list)
     local low = tostring(name or ""):lower()
@@ -167,6 +166,7 @@ local function detectGame()
         local info = MarketplaceService:GetProductInfo(game.PlaceId)
         if info and info.Name then GameInfo.gameName = tostring(info.Name) end
     end)
+    if nameMatches(GameInfo.gameName, STRICT_NAME_PAT) then GameInfo.strict = true end
     if nameMatches(GameInfo.gameName, TAP_NAME_PAT) then
         GameInfo.tapFire = true
         GameInfo.profile = "TAP"
@@ -178,14 +178,17 @@ refreshGameCard = function()
     local g = gameCardLabels
     if not (g.game and g.game.Parent) then return end
     g.game.Text = "GAME: "..GameInfo.gameName
-    g.profile.Text = "PROFILE: "..GameInfo.profile..(GameInfo.tapFire and "   (TAP FIRE)" or "")
+    g.profile.Text = "PROFILE: "..GameInfo.profile..(GameInfo.tapFire and "   (TAP FIRE)" or "")..(GameInfo.strict and "   [STRICT]" or "")
     g.counts.Text = "remotes "..#GameInfo.remotes.."   tools "..#GameInfo.tools.."   scanned "..GameInfo.scanned
     g.state.Text = GameInfo.scanning and "ESCANEANDO..." or (GameInfo.ready and "ADAPTADO" or "PENDIENTE")
     g.state.TextColor3 = GameInfo.scanning and C.yellow or (GameInfo.ready and C.green or C.muted)
 end
 
-local function scanGame(onProgress)
+-- mode "boot": solo contenedores livianos, presupuesto 0.7s, sin workspace
+-- mode "deep": incluye workspace, presupuesto 2s (solo manual / respawn)
+local function scanGame(onProgress, mode)
     if GameInfo.scanning then return end
+    local deep = (mode == "deep")
     GameInfo.scanning = true
     GameInfo.remotes = {}
     GameInfo.tools = {}
@@ -193,13 +196,15 @@ local function scanGame(onProgress)
     GameInfo.hasFireButton = false
     refreshGameCard()
 
-    local budgetEnd = os.clock() + 2.5
+    local budget = deep and 2.0 or 0.7
+    local chunk = deep and 200 or 60
+    local budgetEnd = os.clock() + budget
     local roots = {}
     pcall(function() table.insert(roots, ReplicatedStorage) end)
     pcall(function() table.insert(roots, player.PlayerGui) end)
     pcall(function() local b = player:FindFirstChild("Backpack"); if b then table.insert(roots, b) end end)
     pcall(function() local c = player.Character; if c then table.insert(roots, c) end end)
-    pcall(function() table.insert(roots, workspace) end)
+    if deep then pcall(function() table.insert(roots, workspace) end) end
 
     local n = 0
     for _, root in ipairs(roots) do
@@ -223,9 +228,9 @@ local function scanGame(onProgress)
                         end
                     end
                 end)
-                if n % 200 == 0 then
+                if n % chunk == 0 then
                     refreshGameCard()
-                    if onProgress then pcall(onProgress, math.clamp(n / 2500, 0, 1)) end
+                    if onProgress then pcall(onProgress, math.clamp(n / (deep and 4000 or 800), 0, 1)) end
                     task.wait()
                     if os.clock() > budgetEnd then break end
                 end
@@ -262,6 +267,10 @@ local function isTapMode()
     return GameInfo.tapFire == true or ToggleStates["Tap Fire"] == true
 end
 
+local function isStealth()
+    return GameInfo.strict == true or ToggleStates["Stealth"] == true
+end
+
 local function aimRange()
     return isTapMode() and 700 or 450
 end
@@ -270,13 +279,11 @@ end
 local gui, touchGui, arrowGui
 local aimbotTarget
 
------------------------------------------------------------------ arranque
-setLoad(6, "LEYENDO ENTORNO")
-task.wait(0.15)
-pcall(detectGame)
-
-setLoad(16, "ESCANEANDO JUEGO")
-scanGame(function(p) setLoad(16 + p * 54, "ESCANEANDO JUEGO") end)
+----------------------------------------------------------------- arranque liviano (sin web, sin workspace)
+setLoad(14, "PREPARANDO ENTORNO")
+task.wait(0.08)
+setLoad(28, "LEYENDO JUEGO")
+scanGame(function(p) setLoad(28 + p * 38, "LEYENDO JUEGO") end, "boot")
 
 ----------------------------------------------------------------- persistence
 local TUTORIAL_DONE = loadFile("CXS_tutorial.txt") == "done"
@@ -287,7 +294,7 @@ local PLATFORM = SAVED_PLATFORM
 local platformEvent = Instance.new("BindableEvent")
 
 if not PLATFORM then
-    setLoad(74, "ESPERANDO PLATAFORMA")
+    setLoad(70, "ESPERANDO PLATAFORMA")
     if loadGui then loadGui.Enabled = false end
 
     local selGui = make("ScreenGui",{Name="CXS_PLATFORM",ResetOnSpawn=false,IgnoreGuiInset=true,ZIndexBehavior=Enum.ZIndexBehavior.Sibling},uiParent)
@@ -327,7 +334,7 @@ if not PLATFORM then
 end
 
 setLoad(80, "CARGANDO INTERFAZ")
-task.wait(0.1)
+task.wait(0.05)
 
 ----------------------------------------------------------------- platform config
 local PLAT = {baseW=860, baseH=590, scaleMax=1, flySpeed=60, dragSens=1}
@@ -345,9 +352,10 @@ local ToggleVisuals = {}
 local FeatureHandlers = {}
 local ActionFeatures = {
     ["Reset Character"]=true,["Dash"]=true,["Save Position 1"]=true,["Save Position 2"]=true,
-    ["Saved Location 1"]=true,["Saved Location 2"]=true,
+    ["Saved Location 1"]=true,["Saved Location 2"]=true,["Rejoin"]=true,
 }
 ToggleStates["Notifications"]=true
+if GameInfo.strict then ToggleStates["Stealth"]=true end
 local setToggle, refreshESPPreview, toast
 
 local function getHRP()
@@ -382,17 +390,14 @@ local sh2 = make("Frame",{Position=UDim2.new(0,-3,0,7),Size=UDim2.new(1,6,1,8),B
 local main = make("Frame",{Name="Main",Size=UDim2.fromScale(1,1),BackgroundColor3=C.bg,BorderSizePixel=0,ClipsDescendants=true},root)
 round(main,13); outline(main,C.red,1.5); gradient(main,255,185)
 
--- esquinas marcadas
-for _, cpos in ipairs({
-    {UDim2.fromOffset(6,6), UDim2.fromOffset(14,1), UDim2.fromOffset(1,14)},
-    {UDim2.new(1,-20,0,6), UDim2.fromOffset(14,1), UDim2.new(1,-7,0,6)},
-}) do
-    make("Frame",{Position=cpos[1],Size=cpos[2],BackgroundColor3=C.red,BorderSizePixel=0},main)
-end
+make("Frame",{Position=UDim2.fromOffset(6,6),Size=UDim2.fromOffset(14,1),BackgroundColor3=C.red,BorderSizePixel=0},main)
+make("Frame",{Position=UDim2.fromOffset(6,6),Size=UDim2.fromOffset(1,14),BackgroundColor3=C.red,BorderSizePixel=0},main)
+make("Frame",{Position=UDim2.new(1,-20,0,6),Size=UDim2.fromOffset(14,1),BackgroundColor3=C.red,BorderSizePixel=0},main)
+make("Frame",{Position=UDim2.new(1,-7,0,6),Size=UDim2.fromOffset(1,14),BackgroundColor3=C.red,BorderSizePixel=0},main)
 make("Frame",{Position=UDim2.new(0,6,1,-7),Size=UDim2.fromOffset(14,1),BackgroundColor3=C.red,BorderSizePixel=0},main)
-make("Frame",{Position=UDim2.new(1,-7,1,-20),Size=UDim2.fromOffset(1,14),BackgroundColor3=C.red,BorderSizePixel=0},main)
-make("Frame",{Position=UDim2.new(1,-7,1,-7),Size=UDim2.fromOffset(14,1),BackgroundColor3=C.red,BorderSizePixel=0},main)
+make("Frame",{Position=UDim2.new(0,6,1,-20),Size=UDim2.fromOffset(1,14),BackgroundColor3=C.red,BorderSizePixel=0},main)
 make("Frame",{Position=UDim2.new(1,-20,1,-7),Size=UDim2.fromOffset(14,1),BackgroundColor3=C.red,BorderSizePixel=0},main)
+make("Frame",{Position=UDim2.new(1,-7,1,-20),Size=UDim2.fromOffset(1,14),BackgroundColor3=C.red,BorderSizePixel=0},main)
 
 local header = make("Frame",{Size=UDim2.new(1,0,0,58),BackgroundColor3=Color3.fromRGB(34,34,38),BorderSizePixel=0},main)
 gradient(header,255,150)
@@ -405,7 +410,7 @@ local tutBtn = make("TextButton",{Position=UDim2.fromOffset(18+54+240,14),Size=U
 round(tutBtn,7); bevel(tutBtn)
 if TUTORIAL_DONE then tutBtn.Visible = false end
 
-text(header,"v1.9.0  •  "..PLATFORM,10,C.muted,UDim2.new(1,-270,0,10),UDim2.fromOffset(175,34),true,Enum.TextXAlignment.Right)
+text(header,"v2.0.1  •  "..PLATFORM,10,C.muted,UDim2.new(1,-270,0,10),UDim2.fromOffset(175,34),true,Enum.TextXAlignment.Right)
 
 local function headerButton(caption,x,color)
     local _,face = button3d(header,{Position=UDim2.new(1,x,0,11),Size=UDim2.fromOffset(34,34),Text=caption,TextSize=17,TextColor=color or C.text,Color=C.key,Radius=7})
@@ -430,10 +435,6 @@ local profile = make("Frame",{Position=UDim2.fromOffset(10,10),Size=UDim2.new(1,
 round(profile,9); bevel(profile); gradient(profile,190,255)
 local avatar = make("ImageLabel",{Position=UDim2.fromOffset(10,12),Size=UDim2.fromOffset(58,58),BackgroundColor3=C.bg,Image="",ScaleType=Enum.ScaleType.Crop},profile)
 round(avatar,10); outline(avatar,C.red,1.5,0.35)
-task.spawn(function()
-    local ok,image = pcall(function() return Players:GetUserThumbnailAsync(player.UserId,Enum.ThumbnailType.AvatarBust,Enum.ThumbnailSize.Size150x150) end)
-    if ok and avatar.Parent then avatar.Image = image end
-end)
 text(profile,player.DisplayName,13,C.text,UDim2.fromOffset(78,10),UDim2.new(1,-86,0,23))
 text(profile,"@"..player.Name,10,C.muted,UDim2.fromOffset(78,32),UDim2.new(1,-86,0,20),false)
 text(profile,"ACCOUNT",9,C.red,UDim2.fromOffset(10,78),UDim2.fromOffset(55,16))
@@ -546,11 +547,7 @@ local function startArrows()
             else
                 a.Visible = true
                 local dir
-                if rel.Z > 0 then
-                    dir = Vector2.new(rel.X, -rel.Y)
-                else
-                    dir = Vector2.new(-rel.X, rel.Y)
-                end
+                if rel.Z > 0 then dir = Vector2.new(rel.X, -rel.Y) else dir = Vector2.new(-rel.X, rel.Y) end
                 if dir.Magnitude < 0.001 then dir = Vector2.new(0,1) end
                 dir = dir.Unit
                 local pos = center + dir * radius
@@ -580,38 +577,9 @@ local function addEspPreview(parent,x,y,w,h)
     local glow = make("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.48),Size=UDim2.fromScale(0.52,0.78),BackgroundColor3=C.red,BackgroundTransparency=0.82,BorderSizePixel=0},stage); round(glow,6)
     local vp = make("ViewportFrame",{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Ambient=Color3.fromRGB(150,140,140),LightColor=Color3.fromRGB(255,240,240),LightDirection=Vector3.new(-1,-1.4,-1)},stage)
     local world = make("WorldModel",{},vp)
+    local placeholder = text(stage,"...",20,C.muted,UDim2.fromScale(0,0),UDim2.fromScale(1,1),true,Enum.TextXAlignment.Center)
 
     local mannequin
-    local ok, model = pcall(function() return Players:CreateHumanoidModelFromUserId(player.UserId) end)
-    if ok and model then
-        for _,d in ipairs(model:GetDescendants()) do
-            if d:IsA("Humanoid") or d:IsA("Script") or d:IsA("LocalScript") then
-                d:Destroy()
-            elseif d:IsA("BasePart") then
-                d.Anchored = true; d.CanCollide = false
-            end
-        end
-        model.PrimaryPart = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChildWhichIsA("BasePart")
-        model.Parent = world
-        if model.PrimaryPart then model:PivotTo(CFrame.new(0,0,0)) end
-        mannequin = model
-    else
-        local fb = Instance.new("Model")
-        local function part(size,pos,color,shape,mat)
-            local p = Instance.new("Part"); p.Anchored=true; p.CanCollide=false
-            p.Size=size; p.Position=pos; p.Color=color; p.Material=mat or Enum.Material.SmoothPlastic
-            if shape then p.Shape=shape end; p.Parent=fb; return p
-        end
-        local torso = part(Vector3.new(2,2,1),Vector3.new(0,0.5,0),Color3.fromRGB(88,85,90))
-        part(Vector3.new(1.3,1.3,1.3),Vector3.new(0,2.3,0),Color3.fromRGB(140,134,138),Enum.PartType.Ball)
-        part(Vector3.new(0.85,2,0.85),Vector3.new(-1.45,0.5,0),Color3.fromRGB(58,56,60))
-        part(Vector3.new(0.85,2,0.85),Vector3.new(1.45,0.5,0),Color3.fromRGB(58,56,60))
-        part(Vector3.new(0.9,2,0.9),Vector3.new(-0.5,-1.5,0),Color3.fromRGB(58,56,60))
-        part(Vector3.new(0.9,2,0.9),Vector3.new(0.5,-1.5,0),Color3.fromRGB(58,56,60))
-        fb.PrimaryPart = torso; fb.Parent = world
-        mannequin = fb
-    end
-
     local base = Instance.new("Part"); base.Anchored=true; base.CanCollide=false
     base.Shape=Enum.PartType.Cylinder; base.Size=Vector3.new(0.25,4.6,4.6)
     base.CFrame=CFrame.new(0,-3,0)*CFrame.Angles(0,0,math.rad(90))
@@ -638,6 +606,26 @@ local function addEspPreview(parent,x,y,w,h)
         local a = (os.clock()-t0)*0.9
         if mannequin and mannequin.PrimaryPart then
             mannequin:PivotTo(CFrame.new(0,0,0)*CFrame.Angles(0,a,0))
+        end
+    end)
+
+    -- el modelo real se pide después, no frena la carga
+    task.spawn(function()
+        task.wait(0.5)
+        local ok, model = pcall(function() return Players:CreateHumanoidModelFromUserId(player.UserId) end)
+        if ok and model and stage.Parent then
+            for _,d in ipairs(model:GetDescendants()) do
+                if d:IsA("Humanoid") or d:IsA("Script") or d:IsA("LocalScript") then
+                    d:Destroy()
+                elseif d:IsA("BasePart") then
+                    d.Anchored = true; d.CanCollide = false
+                end
+            end
+            model.PrimaryPart = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChildWhichIsA("BasePart")
+            model.Parent = world
+            if model.PrimaryPart then model:PivotTo(CFrame.new(0,0,0)) end
+            mannequin = model
+            if placeholder then placeholder:Destroy() end
         end
     end)
 
@@ -845,7 +833,7 @@ FeatureHandlers["Target Marker"] = function(on)
 end
 
 -- ESP
-local espObjects, espConn, espWasOn = {}, nil, false
+local espObjects, espConn = {}, nil
 local ESP_TOGGLES = {"ESP Players","ESP Boxes","Tracers","Player Names","Health Display"}
 local function anyESPOn() for _,n in ipairs(ESP_TOGGLES) do if ToggleStates[n] then return true end end; return false end
 local function removeESPFor(p)
@@ -1016,14 +1004,23 @@ FeatureHandlers["Auto Clicker"] = function(on)
     end
 end
 
+-- God Mode (stealth: no infla MaxHealth)
 FeatureHandlers["God Mode"] = function(on)
     if on then
         if godConn then godConn:Disconnect() end
+        local last = 0
         godConn = RunService.Heartbeat:Connect(function()
-            local _,hum = getHRP()
-            if hum then
-                if hum.MaxHealth < 1e8 then hum.MaxHealth=1e8 end
-                if hum.Health < hum.MaxHealth then hum.Health=hum.MaxHealth end
+            if isStealth() then
+                if os.clock() - last < 0.5 then return end
+                last = os.clock()
+                local _, hum = getHRP()
+                if hum and hum.Health < hum.MaxHealth then hum.Health = hum.MaxHealth end
+            else
+                local _, hum = getHRP()
+                if hum then
+                    if hum.MaxHealth < 1e8 then hum.MaxHealth=1e8 end
+                    if hum.Health < hum.MaxHealth then hum.Health=hum.MaxHealth end
+                end
             end
         end)
     else
@@ -1031,7 +1028,7 @@ FeatureHandlers["God Mode"] = function(on)
     end
 end
 
--- Infinite Stamina
+-- Stamina
 local staminaTargets = {}
 local SK = {"stamina","endurance","sprint","energy","fatigue"}
 local STAMINA_MAX = 100
@@ -1100,11 +1097,30 @@ FeatureHandlers["Infinite Stamina"] = function(on)
     end
 end
 
+-- velocidad con rampa en stealth
+local function applySpeed(target)
+    local _, hum = getHRP()
+    if not hum then return end
+    if not isStealth() then
+        hum.WalkSpeed = target
+        return
+    end
+    task.spawn(function()
+        local cur = hum.WalkSpeed
+        if math.abs(cur - target) < 1 then hum.WalkSpeed = target; return end
+        for i = 1, 10 do
+            if not hum.Parent then return end
+            hum.WalkSpeed = cur + (target - cur) * (i/10)
+            task.wait(0.04)
+        end
+        if hum.Parent then hum.WalkSpeed = target end
+    end)
+end
+
 local function updateSpeed()
-    local _,hum = getHRP(); if not hum then return end
-    if ToggleStates["Speed Boost"] then hum.WalkSpeed=100
-    elseif ToggleStates["Walk Speed"] then hum.WalkSpeed=50
-    else hum.WalkSpeed=16 end
+    if ToggleStates["Speed Boost"] then applySpeed(isStealth() and 60 or 100)
+    elseif ToggleStates["Walk Speed"] then applySpeed(isStealth() and 28 or 50)
+    else applySpeed(16) end
 end
 FeatureHandlers["Walk Speed"]=updateSpeed
 FeatureHandlers["Speed Boost"]=updateSpeed
@@ -1112,19 +1128,19 @@ FeatureHandlers["Speed Boost"]=updateSpeed
 local function updateJump()
     local _,hum = getHRP(); if not hum then return end
     hum.UseJumpPower = true
-    if ToggleStates["High Jump"] then hum.JumpPower=150
-    elseif ToggleStates["Jump Power"] then hum.JumpPower=100
-    else hum.JumpPower=50 end
+    if ToggleStates["High Jump"] then hum.JumpPower = isStealth() and 110 or 150
+    elseif ToggleStates["Jump Power"] then hum.JumpPower = isStealth() and 75 or 100
+    else hum.JumpPower = 50 end
 end
 FeatureHandlers["Jump Power"]=updateJump
 FeatureHandlers["High Jump"]=updateJump
 
+-- Fly (stealth: CFrame + PlatformStand, sin BodyVelocity)
 FeatureHandlers["Fly"] = function(on)
     if on then
-        local hrp = getHRP(); if not hrp then return end
-        local bv = Instance.new("BodyVelocity"); bv.Name="CXS_Fly"; bv.MaxForce=Vector3.new(1e5,1e5,1e5); bv.Velocity=Vector3.zero; bv.Parent=hrp
-        local bg = Instance.new("BodyGyro"); bg.Name="CXS_FlyGyro"; bg.MaxTorque=Vector3.new(1e5,1e5,1e5); bg.P=1500; bg.CFrame=hrp.CFrame; bg.Parent=hrp
-        local up,down = false,false
+        if flyConn then flyConn:Disconnect() end
+        local hrp, hum = getHRP(); if not hrp then return end
+        local up, down = false, false
         local function flyBtn(sym,yOff)
             local b = make("TextButton",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.new(1,-70,0,yOff),Size=UDim2.fromOffset(60,60),BackgroundColor3=C.red,BackgroundTransparency=0.15,Text=sym,TextColor3=Color3.new(1,1,1),TextSize=26,Font=Enum.Font.GothamBold,AutoButtonColor=false},touchGui)
             round(b,30); outline(b,C.redDark,2,0)
@@ -1135,27 +1151,59 @@ FeatureHandlers["Fly"] = function(on)
         bUp.InputEnded:Connect(function(i) if i.UserInputType==Enum.UserInputType.Touch then up=false end end)
         bDn.InputBegan:Connect(function(i) if i.UserInputType==Enum.UserInputType.Touch then down=true end end)
         bDn.InputEnded:Connect(function(i) if i.UserInputType==Enum.UserInputType.Touch then down=false end end)
-        flyRefs = {bv=bv,bg=bg,btnUp=bUp,btnDn=bDn}
-        flyConn = RunService.RenderStepped:Connect(function()
-            local h,hu = getHRP()
-            if not h or not bv.Parent then if flyConn then flyConn:Disconnect(); flyConn=nil end; return end
-            local horiz = Vector3.zero
-            if hu and hu.MoveDirection.Magnitude > 0.05 then horiz = hu.MoveDirection.Unit * PLAT.flySpeed end
-            local v = 0; if up then v=v+1 end; if down then v=v-1 end
-            bv.Velocity = horiz + Vector3.new(0,v*PLAT.flySpeed,0)
-            local cam = workspace.CurrentCamera
-            if cam then bg.CFrame = cam.CFrame end
-        end)
+        flyRefs = {btnUp=bUp,btnDn=bDn}
+
+        if isStealth() then
+            if hum then hum.PlatformStand = true end
+            flyConn = RunService.RenderStepped:Connect(function(dt)
+                local h, hu = getHRP()
+                if not h then if flyConn then flyConn:Disconnect(); flyConn=nil end; return end
+                local dir = (hu and hu.MoveDirection) or Vector3.zero
+                local v = 0
+                if up then v = v + 1 end
+                if down then v = v - 1 end
+                local sp = PLAT.flySpeed
+                h.CFrame = h.CFrame + (dir * sp * dt) + Vector3.new(0, v * sp * dt, 0)
+                h.AssemblyLinearVelocity = Vector3.zero
+            end)
+        else
+            local bv = Instance.new("BodyVelocity"); bv.Name="CXS_Fly"; bv.MaxForce=Vector3.new(1e5,1e5,1e5); bv.Velocity=Vector3.zero; bv.Parent=hrp
+            local bg = Instance.new("BodyGyro"); bg.Name="CXS_FlyGyro"; bg.MaxTorque=Vector3.new(1e5,1e5,1e5); bg.P=1500; bg.CFrame=hrp.CFrame; bg.Parent=hrp
+            flyRefs.bv = bv; flyRefs.bg = bg
+            flyConn = RunService.RenderStepped:Connect(function()
+                local h,hu = getHRP()
+                if not h or not bv.Parent then if flyConn then flyConn:Disconnect(); flyConn=nil end; return end
+                local horiz = Vector3.zero
+                if hu and hu.MoveDirection.Magnitude > 0.05 then horiz = hu.MoveDirection.Unit * PLAT.flySpeed end
+                local v = 0; if up then v=v+1 end; if down then v=v-1 end
+                bv.Velocity = horiz + Vector3.new(0,v*PLAT.flySpeed,0)
+                local cam = workspace.CurrentCamera
+                if cam then bg.CFrame = cam.CFrame end
+            end)
+        end
     else
         if flyConn then flyConn:Disconnect(); flyConn=nil end
-        if flyRefs then for _,n in ipairs({"bv","bg","btnUp","btnDn"}) do if flyRefs[n] then flyRefs[n]:Destroy() end end; flyRefs=nil end
+        if flyRefs then
+            for _, n in ipairs({"bv","bg","btnUp","btnDn"}) do
+                if flyRefs[n] then pcall(function() flyRefs[n]:Destroy() end) end
+            end
+            flyRefs = nil
+        end
+        local _, hum = getHRP()
+        if hum then hum.PlatformStand = false end
     end
 end
 
+-- Noclip (throttle en stealth)
 FeatureHandlers["No Clip"] = function(on)
     if on then
         if ncConn then ncConn:Disconnect() end
+        local last = 0
         ncConn = RunService.Stepped:Connect(function()
+            if isStealth() then
+                if os.clock() - last < 0.2 then return end
+                last = os.clock()
+            end
             local ch = player.Character; if not ch then return end
             for _,p in ipairs(ch:GetDescendants()) do if p:IsA("BasePart") then p.CanCollide=false end end
         end)
@@ -1172,13 +1220,30 @@ FeatureHandlers["Dash"] = function()
     local cam = workspace.CurrentCamera
     local dir = cam and cam.CFrame.LookVector or hrp.CFrame.LookVector
     dir = Vector3.new(dir.X,0,dir.Z)
-    if dir.Magnitude > 0 then hrp.AssemblyLinearVelocity = dir.Unit*150 end
+    if dir.Magnitude > 0 then hrp.AssemblyLinearVelocity = dir.Unit*(isStealth() and 110 or 150) end
 end
+
+-- teleport escalonado en stealth
+local function stealthTeleport(cf)
+    local hrp = getHRP()
+    if not hrp then return end
+    if not isStealth() then hrp.CFrame = cf; return end
+    local start = hrp.CFrame
+    task.spawn(function()
+        for i = 1, 4 do
+            if not hrp.Parent then return end
+            hrp.CFrame = start:Lerp(cf, i/4)
+            task.wait(0.07)
+        end
+        hrp.AssemblyLinearVelocity = Vector3.zero
+    end)
+end
+
 local savedCF = {["1"]=nil,["2"]=nil}
 FeatureHandlers["Save Position 1"]=function() local h=getHRP(); if h then savedCF["1"]=h.CFrame; toast("Position 1 saved") end end
 FeatureHandlers["Save Position 2"]=function() local h=getHRP(); if h then savedCF["2"]=h.CFrame; toast("Position 2 saved") end end
-FeatureHandlers["Saved Location 1"]=function() local h=getHRP(); if h and savedCF["1"] then h.CFrame=savedCF["1"]; toast("Teleported to 1") end end
-FeatureHandlers["Saved Location 2"]=function() local h=getHRP(); if h and savedCF["2"] then h.CFrame=savedCF["2"]; toast("Teleported to 2") end end
+FeatureHandlers["Saved Location 1"]=function() local h=getHRP(); if h and savedCF["1"] then stealthTeleport(savedCF["1"]); toast("Teleported to 1") end end
+FeatureHandlers["Saved Location 2"]=function() local h=getHRP(); if h and savedCF["2"] then stealthTeleport(savedCF["2"]); toast("Teleported to 2") end end
 
 FeatureHandlers["Anti AFK"] = function(on)
     if on then
@@ -1206,6 +1271,13 @@ end
 
 FeatureHandlers["Compact Mode"] = function(on)
     root.Size = on and UDim2.fromOffset(PLAT.baseW*0.72, PLAT.baseH) or UDim2.fromOffset(PLAT.baseW, PLAT.baseH)
+end
+
+FeatureHandlers["Rejoin"] = function()
+    toast("REJOINING...")
+    task.delay(0.4, function()
+        pcall(function() TeleportService:Teleport(game.PlaceId, player) end)
+    end)
 end
 
 ----------------------------------------------------------------- anti-recording
@@ -1255,7 +1327,7 @@ FeatureHandlers["Anti-Recording"] = function(on)
 end
 
 ----------------------------------------------------------------- HUD bar
-local hudTargetLbl, hudProfileLbl, hudModsLbl
+local hudTargetLbl, hudProfileLbl, hudModsLbl, hudAcLbl
 
 do
     local bar = make("Frame",{Position=UDim2.fromOffset(12,10),Size=UDim2.new(1,-24,0,30),BackgroundColor3=C.card,BorderSizePixel=0},content)
@@ -1267,6 +1339,8 @@ do
     hudProfileLbl = text(bar,"CLICK",10,C.cyan,UDim2.fromOffset(150,14),UDim2.fromOffset(80,12),true)
     text(bar,"MODS",8,C.muted,UDim2.fromOffset(240,3),UDim2.fromOffset(50,10))
     hudModsLbl = text(bar,"0",10,C.text,UDim2.fromOffset(240,14),UDim2.fromOffset(50,12),true)
+    text(bar,"AC",8,C.muted,UDim2.fromOffset(300,3),UDim2.fromOffset(60,10))
+    hudAcLbl = text(bar,"NORMAL",10,C.green,UDim2.fromOffset(300,14),UDim2.fromOffset(80,12),true)
 
     local panic = make("TextButton",{Position=UDim2.new(1,-72,0,5),Size=UDim2.fromOffset(62,20),BackgroundColor3=C.red,Text="PANIC",TextColor3=Color3.new(1,1,1),TextSize=10,Font=Enum.Font.GothamBold,AutoButtonColor=false},bar)
     round(panic,5); bevel(panic)
@@ -1297,26 +1371,26 @@ local function renderPage(name)
         featureCard(currentPage,"VISUAL OPTIONS",{"ESP Players","ESP Boxes","Tracers","Player Names","Health Display","Behind Arrows"},0,58,300,250)
         addEspPreview(currentPage,315,58,210,250)
     elseif name == "Combat" then
-        featureCard(currentPage,"COMBAT OPTIONS",{"Aimbot","Tap Fire","Sticky Aim","Ignore Knocked","Hitbox Preview","Auto Clicker","Target Marker"},0,58,300,280)
+        featureCard(currentPage,"COMBAT OPTIONS",{"Aimbot","Tap Fire","Sticky Aim","Ignore Knocked","Hitbox Preview","Auto Clicker","Target Marker","Stealth"},0,58,300,300)
     elseif name == "Movement" then
         featureCard(currentPage,"MOVEMENT OPTIONS",{"Fly","High Jump","Dash","No Clip","Speed Boost"},0,58,300,220)
     elseif name == "Teleports" then
         featureCard(currentPage,"POSITION SLOTS",{"Save Position 1","Save Position 2","Saved Location 1","Saved Location 2"},0,58,300,220)
     elseif name == "Misc" then
-        featureCard(currentPage,"EXTRA OPTIONS",{"Anti AFK","Anti-Recording","Auto Reconnect","Performance Display","Notifications"},0,58,300,250)
+        featureCard(currentPage,"EXTRA OPTIONS",{"Anti AFK","Anti-Recording","Performance Display","Notifications","Rejoin"},0,58,300,250)
     elseif name == "Profile" then
         local box = section(currentPage,"GAME PROFILE",0,58,520,320)
         gameCardLabels.game = text(box,"GAME: "..GameInfo.gameName,11,C.text,UDim2.fromOffset(21,42),UDim2.new(1,-34,0,18))
         gameCardLabels.profile = text(box,"PROFILE: "..GameInfo.profile,11,C.cyan,UDim2.fromOffset(21,64),UDim2.new(1,-34,0,18))
         gameCardLabels.counts = text(box,"remotes "..#GameInfo.remotes.."   tools "..#GameInfo.tools.."   scanned "..GameInfo.scanned,9,C.muted,UDim2.fromOffset(21,86),UDim2.new(1,-34,0,16),false)
         gameCardLabels.state = text(box,GameInfo.ready and "ADAPTADO" or "PENDIENTE",10,C.muted,UDim2.fromOffset(21,108),UDim2.new(1,-34,0,18))
-        local rescan = make("TextButton",{Position=UDim2.fromOffset(21,136),Size=UDim2.fromOffset(150,30),BackgroundColor3=C.key,Text="RESCAN GAME",TextColor3=C.text,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false},box)
+        local rescan = make("TextButton",{Position=UDim2.fromOffset(21,136),Size=UDim2.fromOffset(150,30),BackgroundColor3=C.key,Text="DEEP RESCAN",TextColor3=C.text,TextSize=11,Font=Enum.Font.GothamBold,AutoButtonColor=false},box)
         round(rescan,7); bevel(rescan)
-        rescan.Activated:Connect(function() task.spawn(scanGame) end)
-        text(box,"El escaneo corre solo al activar y al reaparecer. No se muestra en juego.",9,C.muted,UDim2.fromOffset(180,142),UDim2.new(1,-194,0,18),false)
-        local listLbl = text(box,"TOOLS: "..(#GameInfo.tools > 0 and table.concat(GameInfo.tools,", ") or "-"),9,C.muted,UDim2.fromOffset(21,176),UDim2.new(1,-34,0,16),false)
+        rescan.Activated:Connect(function() task.spawn(function() scanGame(nil, "deep") end) end)
+        text(box,"El escaneo profundo toca workspace: puede trabar 2s. En Duels conviene usarlo ya adentro de la partida.",9,C.muted,UDim2.fromOffset(180,136),UDim2.new(1,-194,0,34),false)
+        local listLbl = text(box,"TOOLS: "..(#GameInfo.tools > 0 and table.concat(GameInfo.tools,", ") or "-"),9,C.muted,UDim2.fromOffset(21,180),UDim2.new(1,-34,0,16),false)
         listLbl.TextWrapped = true
-        local remLbl = text(box,"REMOTES: "..(#GameInfo.remotes > 0 and table.concat(GameInfo.remotes,", ") or "-"),9,C.muted,UDim2.fromOffset(21,196),UDim2.new(1,-34,1,-208),false)
+        local remLbl = text(box,"REMOTES: "..(#GameInfo.remotes > 0 and table.concat(GameInfo.remotes,", ") or "-"),9,C.muted,UDim2.fromOffset(21,200),UDim2.new(1,-34,1,-212),false)
         remLbl.TextWrapped = true
         remLbl.TextYAlignment = Enum.TextYAlignment.Top
         remLbl.Font = Enum.Font.Code
@@ -1326,7 +1400,6 @@ local function renderPage(name)
     end
     text(currentPage,"TAP A SWITCH TO ACTIVATE THAT FEATURE",9,C.muted,UDim2.new(0,2,1,-18),UDim2.new(1,-4,0,15),false)
 
-    -- entrada animada
     for i, wrap in ipairs(pageSections) do
         wrap.GroupTransparency = 1
         wrap.Position = wrap.Position + UDim2.fromOffset(12, 0)
@@ -1358,8 +1431,8 @@ local navPlan = {
 for i, entry in ipairs(navPlan) do
     local key, kind = entry[1], entry[2]
     if kind == "sep" then
-        make("Frame",{Size=UDim2.new(1,-18,0,1),BackgroundColor3=C.line,BackgroundTransparency=0.35,BorderSizePixel=0,LayoutOrder=i},nav)
-        make("UIPadding",{PaddingLeft=UDim.new(0,9)},nav:GetChildren()[#nav:GetChildren()])
+        local sep = make("Frame",{Size=UDim2.new(1,-18,0,1),BackgroundColor3=C.line,BackgroundTransparency=0.35,BorderSizePixel=0,LayoutOrder=i},nav)
+        make("UIPadding",{PaddingLeft=UDim.new(0,9)},sep)
     else
         local _,face,lip = button3d(nav,{Name=key.."Tab",Size=UDim2.new(1,0,0,26),Text=(key=="All" and "▦   " or "›   ")..key,XAlign=Enum.TextXAlignment.Left,PadLeft=13,LayoutOrder=i})
         local accent = make("Frame",{Position=UDim2.fromOffset(4,6),Size=UDim2.fromOffset(2,14),BackgroundColor3=C.red,BorderSizePixel=0,BackgroundTransparency=1},face)
@@ -1376,7 +1449,6 @@ footerStatus = text(footer,"N MODS",11,C.text,UDim2.fromOffset(8,15),UDim2.new(1
 
 selectPage("All")
 
--- apertura animada
 main.GroupTransparency = 1
 TweenService:Create(main, EASE_OUT, {GroupTransparency = 0}):Play()
 TweenService:Create(introScale, EASE_OUT, {Scale = 1}):Play()
@@ -1392,37 +1464,80 @@ task.spawn(function()
             local c = 0
             for _, on in pairs(ToggleStates) do if on then c = c + 1 end end
             hudModsLbl.Text = tostring(c)
+            hudAcLbl.Text = isStealth() and "STRICT" or "NORMAL"
+            hudAcLbl.TextColor3 = isStealth() and C.yellow or C.green
         end
     end
 end)
 
 setLoad(94, "CALIBRANDO AIM")
-task.wait(0.25)
+task.wait(0.12)
 finishLoading()
 
+-- trabajo diferido: no frena la carga
+task.spawn(function()
+    task.wait(0.7)
+    pcall(detectGame)
+    task.wait(0.3)
+    pcall(function()
+        local ok, image = Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailType.AvatarBust, Enum.ThumbnailSize.Size150x150)
+        if ok and avatar.Parent then avatar.Image = image end
+    end)
+    if GameInfo.strict then
+        ToggleStates["Stealth"] = true
+        local list = ToggleVisuals["Stealth"]
+        if list then for _, e in ipairs(list) do if e.valid() then pcall(e.fn, true) end end end
+    end
+end)
+
+----------------------------------------------------------------- anti-kick / rejoin
+do
+    local rejoining = false
+    local function watch()
+        track(player.AncestryChanged:Connect(function()
+            if player.Parent ~= Players and not rejoining then
+                rejoining = true
+                task.delay(1.2, function()
+                    pcall(function() TeleportService:Teleport(game.PlaceId, player) end)
+                end)
+            end
+        end))
+        track(Players.PlayerRemoving:Connect(function(p)
+            if p == player and not rejoining then
+                rejoining = true
+                task.delay(1.2, function()
+                    pcall(function() TeleportService:Teleport(game.PlaceId, player) end)
+                end)
+            end
+        end))
+    end
+    watch()
+end
+
 track(player.CharacterAdded:Connect(function()
-    task.delay(1.5, function() task.spawn(scanGame) end)
+    task.delay(1.5, function() task.spawn(function() scanGame(nil, "boot") end) end)
 end))
 
 ----------------------------------------------------------------- TUTORIAL
 local tutSteps = {
     {page="All", sw=nil, text="WELCOME TO CXS PANEL\n\nEste tutorial te enseña qué hace cada opción del menú. Usa NEXT para avanzar y BACK para volver. Mientras lees puedes tocar los switches: el resaltado amarillo te indica cuál es."},
-    {page="Player", sw="God Mode", text="GOD MODE\n\nMantiene tu vida al máximo constantemente. No puedes morir por daño normal."},
+    {page="Player", sw="God Mode", text="GOD MODE\n\nMantiene tu vida al máximo. En juegos con AC (Stealth activo) solo te cura, no infla la vida máxima."},
     {page="Player", sw="Infinite Stamina", text="INFINITE STAMINA\n\nBusca el valor de stamina en Street Life, South Bronx y juegos similares, y lo fuerza a 100."},
-    {page="Player", sw="Walk Speed", text="WALK SPEED\n\nSube tu velocidad de caminar a 50 (por defecto 16)."},
+    {page="Player", sw="Walk Speed", text="WALK SPEED\n\nSube tu velocidad de caminar. En Stealth sube de a poco hasta 28 para no cantar el salto brusco."},
     {page="Visuals", sw="ESP Boxes", text="ESP BOXES\n\nDibuja una caja roja alrededor de cada jugador. Los ves a través de paredes."},
     {page="Visuals", sw="Player Names", text="PLAYER NAMES\n\nMuestra el nombre de cada jugador sobre su cabeza."},
     {page="Visuals", sw="Health Display", text="HEALTH DISPLAY\n\nBarra de vida al lado de cada jugador. Verde = sano, rojo = casi muerto."},
     {page="Visuals", sw="Behind Arrows", text="BEHIND ARROWS\n\nFlechas rojas en el borde de la pantalla que apuntan a enemigos fuera de tu vista o detrás de ti."},
     {page="Combat", sw="Aimbot", text="AIMBOT\n\nPega la cámara al enemigo más cercano al centro y cambia solo si aparece otro más cerca, si el actual se tapa o si se aleja."},
-    {page="Combat", sw="Tap Fire", text="TAP FIRE\n\nPara juegos donde se dispara tocando la pantalla. Se activa solo al detectar el juego, pero puedes forzarlo acá."},
+    {page="Combat", sw="Tap Fire", text="TAP FIRE\n\nPara juegos donde se dispara tocando la pantalla, como Duels. Se activa solo al detectar el juego."},
     {page="Combat", sw="Sticky Aim", text="STICKY AIM\n\nCon esto apagado el aimbot cambia de enemigo rápido. Encendido se queda clavado en uno hasta que muera o desaparezca."},
     {page="Combat", sw="Auto Clicker", text="AUTO CLICKER\n\nDispara solo cuando detecta un enemigo. Nunca dispara a compañeros de equipo."},
+    {page="Combat", sw="Stealth", text="STEALTH\n\nModo discreto: rampa de velocidad, vuelo por CFrame, teleports escalonados y god mode suave. Se activa solo en Duels y Steal a Brainrot."},
     {page="Movement", sw="Fly", text="FLY\n\nVuelas. Usa el joystick para moverte en horizontal, y los botones ↑ ↓ para subir y bajar."},
     {page="Movement", sw="No Clip", text="NO CLIP\n\nAtraviesas paredes y objetos sólidos."},
     {page="Misc", sw="Anti-Recording", text="ANTI-RECORDING\n\nSi detecta que estás grabando pantalla o cambiando de app, el menú se vuelve invisible. Al volver, reaparece."},
-    {page="Profile", sw=nil, text="GAME PROFILE\n\nMuestra el juego detectado y lo que encontró el escáner. El aimbot se adapta solo según el perfil."},
-    {page="Teleports", sw="Save Position 1", text="SAVE POSITION\n\nGuarda tu posición actual. Luego puedes volver con Saved Location 1."},
+    {page="Profile", sw=nil, text="GAME PROFILE\n\nMuestra el juego detectado y lo que encontró el escáner. DEEP RESCAN toca workspace y puede trabar 2s."},
+    {page="Teleports", sw="Save Position 1", text="SAVE POSITION\n\nGuarda tu posición actual. Luego puedes volver con Saved Location 1, que en Stealth va en 4 pasos."},
     {page="Misc", sw="Anti AFK", text="ANTI AFK\n\nEl juego no te expulsará por inactividad."},
 }
 
@@ -1567,7 +1682,6 @@ tutBtn.Activated:Connect(function()
 end)
 
 ----------------------------------------------------------------- drag / clamp / minimize / close
-
 local function viewport()
     local cam = workspace.CurrentCamera
     return cam and cam.ViewportSize or Vector2.new(900, 650)
