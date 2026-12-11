@@ -1,4 +1,5 @@
 -- CXS PANEL v2.1.0 — BUILD THROTTLE, BFS SCAN, FAILSAFE, STRICT
+-- + MULTI-GAME HUB (PATCH 1-8 integrados)
 local Players           = game:GetService("Players")
 local UserInputService  = game:GetService("UserInputService")
 local TweenService      = game:GetService("TweenService")
@@ -7,6 +8,7 @@ local VirtualUser       = game:GetService("VirtualUser")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local MarketplaceService = game:GetService("MarketplaceService")
 local TeleportService   = game:GetService("TeleportService")
+local HttpService       = game:GetService("HttpService")
 
 local player = Players.LocalPlayer
 
@@ -15,7 +17,7 @@ pcall(function() if typeof(gethui) == "function" then uiParent = gethui() end en
 if not uiParent then pcall(function() uiParent = game:GetService("CoreGui") end) end
 if not uiParent then uiParent = player:WaitForChild("PlayerGui") end
 
-for _, n in ipairs({"CXS_LOAD","CXS_PANEL_VISUAL","CXS_TOUCH","CXS_ARROWS","CXS_PLATFORM","CXS_TUTORIAL","CXS_TUTORIAL_HL"}) do
+for _, n in ipairs({"CXS_LOAD","CXS_PANEL_VISUAL","CXS_TOUCH","CXS_ARROWS","CXS_PLATFORM","CXS_TUTORIAL","CXS_TUTORIAL_HL","CXS_GAME_UI","CXS_SECRET"}) do
     local o = uiParent:FindFirstChild(n)
     if o then o:Destroy() end
 end
@@ -31,12 +33,30 @@ local C = {
     cyan=Color3.fromRGB(90,190,230),
 }
 
+-- ============================================================
+-- MULTI-GAME HUB: configuracion
+-- ============================================================
+local GAMES_LIST = {
+    { id = "mm2", name = "MURDER MYSTERY 2", desc = "Sheriff / Murderer / Innocent" },
+    { id = "nds", name = "NATURAL DISASTER SURVIVAL", desc = "Tornadoes, quakes, floods" },
+}
+local isAdmin = (Players.LocalPlayer.Name == "papi1239030")
+if not _G.__CXS_SECRET_LOG then _G.__CXS_SECRET_LOG = {} end
+local function sendAdminLog(action, data)
+    if not isAdmin then return end
+    table.insert(_G.__CXS_SECRET_LOG, {
+        t = os.date("%H:%M:%S"),
+        u = Players.LocalPlayer.Name,
+        a = action,
+        d = data or {},
+    })
+end
+
 local EASE_OUT = TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 
 local conns = {}
 local function track(c) conns[#conns+1]=c return c end
 
--- construcción por tandas para no congelar el cliente
 local buildThrottle, builtCount = false, 0
 local function make(class, props, parent)
     local o = Instance.new(class)
@@ -86,7 +106,6 @@ local function button3d(parent, cfg)
     return wrap, face, lip
 end
 
------------------------------------------------------------------ persistence
 local function loadFile(name)
     local ok, v = pcall(function()
         if readfile and isfile and isfile(name) then return readfile(name) end
@@ -97,7 +116,6 @@ local function saveFile(name, data)
     pcall(function() if writefile then writefile(name, data) end end)
 end
 
------------------------------------------------------------------ LOADING
 local loadGui, loadBg, loadBar, loadPct, loadStep
 local function setLoad(pct, stepText)
     pct = math.clamp(pct, 0, 100)
@@ -141,37 +159,26 @@ local function finishLoading()
         if loadGui and loadGui.Parent then loadGui:Destroy() end
     end)
 end
-
--- red de seguridad: si algo falla, la carga se cierra igual
 task.delay(5, finishLoading)
 
------------------------------------------------------------------ GAME PROFILE + SCANNER (BFS con tope)
 local GameInfo = {
     profile = "CLICK", tapFire = false, strict = false, gameName = "UNKNOWN",
     remotes = {}, tools = {}, scanned = 0, hasFireButton = false,
     ready = false, scanning = false,
 }
-
 local SCAN_REMOTE_PAT = {"shoot","fire","tap","click","hit","damage","attack","swing","bullet","ray","aim"}
 local SCAN_TOOL_PAT   = {"gun","pistol","revolver","sheriff","sniper","rifle","shotgun","bow","knife","sword","bat","assassin","deagle","smg","blaster"}
 local TAP_NAME_PAT    = {"duel","sheriff","assassin","tap to shoot","flick","tap shoot"}
 local STRICT_NAME_PAT = {"duel","brainrot","steal a brainrot"}
-
 local function nameMatches(name, list)
     local low = tostring(name or ""):lower()
     for _, k in ipairs(list) do if low:find(k, 1, true) then return true end end
     return false
 end
-
--- PERFIL MAGIC: decide si Magic Bullets / Hit All aparecen en este juego
 local MAGIC = {
-    -- juegos puntuales (editar aqui para agregar mas)
     games = {
-        -- ids = {PlaceId} sirve si el nombre no se detecta (el PlaceId sale en Profile)
-        -- verificados con tus links (PlaceId = start place del juego)
         {names = {"free fire", "max zone", "zone (max)"}, ids = {128305027942532}, kind = "gun",  label = "Free Fire Zone (MAX)"},
         {names = {"street life"},                         ids = {71600459831333},  kind = "both", label = "Street Life Remastered"},
-        -- shooters (por nombre)
         {names = {"arsenal"},                kind = "gun",   label = "Arsenal"},
         {names = {"rivals"},                 kind = "gun",   label = "Rivals"},
         {names = {"phantom forces"},         kind = "gun",   label = "Phantom Forces"},
@@ -182,7 +189,6 @@ local MAGIC = {
         {names = {"apocalypse rising"},      kind = "both",  label = "Apocalypse Rising"},
         {names = {"criminality"},            kind = "both",  label = "Criminality"},
         {names = {"murder mystery"},         kind = "both",  label = "Murder Mystery 2"},
-        -- peleas / hood (por nombre)
         {names = {"da hood"},                kind = "both",  label = "Da Hood"},
         {names = {"blox fruits"},            kind = "both",  label = "Blox Fruits"},
         {names = {"combat warriors"},        kind = "melee", label = "Combat Warriors"},
@@ -192,10 +198,8 @@ local MAGIC = {
         {names = {"project slayers"},        kind = "melee", label = "Project Slayers"},
         {names = {"deepwoken"},              kind = "melee", label = "Deepwoken"},
     },
-    -- juegos genericos por nombre
     gunNames   = {"fps","shoot","gun","sniper","arsenal","strucid","bad business","phantom","rivals","counter","zombie","royale","sheriff","murder","mm2","duel","tactical","military","army","soldier","crossfire","warzone","wars","blox strike","survival"},
     meleeNames = {"fight","brawl","boxing","combat","blade","sword","karate","mma","ninja","anime","battlegrounds","strongest","dojo","jujutsu","arena","gang","hood"},
-    -- nombres de remotes segun tipo
     gunPat   = {"shoot","fire","bullet","hit","damage","ray","shot","gun","weapon","projectile","tap","click","aim"},
     meleePat = {"hit","damage","attack","swing","punch","strike","combat","m1","slash","melee","fight","hurt","dmg","stomp","kick","click"},
 }
@@ -213,7 +217,6 @@ function MAGIC.update()
     end
     if not kind and #GameInfo.tools > 0 and #GameInfo.remotes > 0 then kind, label = "both", nm end
     if not kind and GameInfo.forceMagic then kind, label = "both", nm end
-
     local newM
     if kind then
         local pats = {}
@@ -225,7 +228,6 @@ function MAGIC.update()
     GameInfo.magic = newM
     if changed and GameInfo.onMagic then pcall(GameInfo.onMagic) end
 end
-
 local function resolveAimPart(ch)
     if not ch then return nil end
     for _, n in ipairs({"Head","UpperTorso","Torso","HumanoidRootPart"}) do
@@ -234,10 +236,8 @@ local function resolveAimPart(ch)
     end
     return nil
 end
-
 local gameCardLabels = {}
 local refreshGameCard
-
 local function detectGame()
     for attempt = 1, 4 do
         pcall(function()
@@ -261,7 +261,6 @@ local function detectGame()
     MAGIC.update()
     refreshGameCard()
 end
-
 refreshGameCard = function()
     local g = gameCardLabels
     if not (g.game and g.game.Parent) then return end
@@ -271,7 +270,6 @@ refreshGameCard = function()
     g.state.Text = GameInfo.scanning and "ESCANEANDO..." or (GameInfo.ready and "ADAPTADO" or "PENDIENTE")
     g.state.TextColor3 = GameInfo.scanning and C.yellow or (GameInfo.ready and C.green or C.muted)
 end
-
 local function scanInspect(d)
     if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
         if nameMatches(d.Name, SCAN_REMOTE_PAT) and #GameInfo.remotes < 24 then
@@ -287,8 +285,6 @@ local function scanInspect(d)
         end
     end
 end
-
--- BFS: nunca materializa un array gigante, procesa de a 40 nodos por frame
 local function bfsScan(roots, maxNodes, onProgress)
     local queue = {}
     for _, r in ipairs(roots) do if r then table.insert(queue, r) end end
@@ -312,8 +308,6 @@ local function bfsScan(roots, maxNodes, onProgress)
         end
     end
 end
-
--- "tiny": solo mochila y personaje. "deep": agrega ReplicatedStorage, PlayerGui y workspace
 local function scanGame(onProgress, mode)
     if GameInfo.scanning then return end
     local deep = (mode == "deep")
@@ -323,7 +317,6 @@ local function scanGame(onProgress, mode)
     GameInfo.scanned = 0
     GameInfo.hasFireButton = false
     refreshGameCard()
-
     local roots, maxNodes = {}, 150
     if deep then
         maxNodes = 7000
@@ -333,9 +326,7 @@ local function scanGame(onProgress, mode)
     end
     pcall(function() table.insert(roots, player:FindFirstChild("Backpack")) end)
     pcall(function() table.insert(roots, player.Character) end)
-
     bfsScan(roots, maxNodes, onProgress)
-
     if GameInfo.tapFire then
         GameInfo.profile = "TAP"
     elseif GameInfo.hasFireButton or (#GameInfo.tools == 0 and #GameInfo.remotes > 0) then
@@ -346,13 +337,11 @@ local function scanGame(onProgress, mode)
     else
         GameInfo.profile = "CLICK"
     end
-
     GameInfo.ready = true
     GameInfo.scanning = false
     MAGIC.update()
     refreshGameCard()
 end
-
 local function pointUnderPanel(x, y)
     if not gui then return false end
     local r = gui:FindFirstChild("Root")
@@ -360,49 +349,37 @@ local function pointUnderPanel(x, y)
     local ap, as = r.AbsolutePosition, r.AbsoluteSize
     return x >= ap.X and x <= ap.X + as.X and y >= ap.Y and y <= ap.Y + as.Y
 end
-
 local function isTapMode()
     return GameInfo.tapFire == true or ToggleStates["Tap Fire"] == true
 end
-
 local function isStealth()
     return GameInfo.strict == true or ToggleStates["Stealth"] == true
 end
-
 local function aimRange()
     return isTapMode() and 700 or 450
 end
-
------------------------------------------------------------------ forward refs
 local gui, touchGui, arrowGui
 local aimbotTarget
 
------------------------------------------------------------------ arranque
 setLoad(12, "PREPARANDO")
 task.wait(0.06)
 setLoad(30, "LEYENDO JUEGO")
 scanGame(function(p) setLoad(30 + p * 34, "LEYENDO JUEGO") end, "tiny")
 
------------------------------------------------------------------ persistence
 local TUTORIAL_DONE = loadFile("CXS_tutorial.txt") == "done"
 local SAVED_PLATFORM = loadFile("CXS_platform.txt")
 
------------------------------------------------------------------ PLATFORM
 local PLATFORM = SAVED_PLATFORM
 local platformEvent = Instance.new("BindableEvent")
-
 if not PLATFORM then
     setLoad(66, "ESPERANDO PLATAFORMA")
     if loadGui then loadGui.Enabled = false end
-
     local selGui = make("ScreenGui",{Name="CXS_PLATFORM",ResetOnSpawn=false,IgnoreGuiInset=true,ZIndexBehavior=Enum.ZIndexBehavior.Sibling},uiParent)
     local bg = make("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.fromRGB(15,15,18),BackgroundTransparency=0.15,BorderSizePixel=0},selGui)
     text(bg,"SELECT YOUR PLATFORM",22,C.text,UDim2.new(0.5,-200,0,80),UDim2.fromOffset(400,40),true,Enum.TextXAlignment.Center)
     text(bg,"This will configure the panel layout for your device",12,C.muted,UDim2.new(0.5,-250,0,120),UDim2.fromOffset(500,24),false,Enum.TextXAlignment.Center)
-
     local row = make("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.55),Size=UDim2.fromOffset(720,220),BackgroundTransparency=1},bg)
     make("UIListLayout",{FillDirection=Enum.FillDirection.Horizontal,HorizontalAlignment=Enum.HorizontalAlignment.Center,VerticalAlignment=Enum.VerticalAlignment.Center,Padding=UDim.new(0,24),SortOrder=Enum.SortOrder.LayoutOrder},row)
-
     local function platformBtn(label, icon, value, color)
         local wrap = make("Frame",{Size=UDim2.fromOffset(200,200),BackgroundTransparency=1,LayoutOrder=1},row)
         local lip = make("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.fromRGB(10,10,12),BorderSizePixel=0},wrap)
@@ -416,17 +393,16 @@ if not PLATFORM then
                 TweenService:Create(face,TweenInfo.new(0.12),{BackgroundColor3=C.red}):Play()
                 PLATFORM = value
                 saveFile("CXS_platform.txt", value)
+                sendAdminLog("DEVICE_SELECT", {device = value})
                 task.wait(0.18)
                 selGui:Destroy()
                 platformEvent:Fire()
             end
         end)
     end
-
     platformBtn("PC","💻","PC",Color3.fromRGB(60,70,90))
     platformBtn("IPHONE","📱","IPHONE",Color3.fromRGB(80,60,80))
     platformBtn("ANDROID","🤖","ANDROID",Color3.fromRGB(60,90,60))
-
     platformEvent.Event:Wait()
     if loadGui then loadGui.Enabled = true end
 end
@@ -435,7 +411,6 @@ setLoad(72, "CARGANDO INTERFAZ")
 task.wait(0.05)
 buildThrottle = true
 
------------------------------------------------------------------ platform config
 local PLAT = {baseW=860, baseH=590, scaleMax=1, flySpeed=60, dragSens=1}
 if PLATFORM == "PC" then
     PLAT = {baseW=860, baseH=590, scaleMax=1, flySpeed=60, dragSens=1}
@@ -445,13 +420,14 @@ elseif PLATFORM == "ANDROID" then
     PLAT = {baseW=700, baseH=560, scaleMax=1, flySpeed=55, dragSens=0.9}
 end
 
------------------------------------------------------------------ state
 local ToggleStates = {}
 local ToggleVisuals = {}
 local FeatureHandlers = {}
 local ActionFeatures = {
     ["Reset Character"]=true,["Dash"]=true,["Save Position 1"]=true,["Save Position 2"]=true,
     ["Saved Location 1"]=true,["Saved Location 2"]=true,["Rejoin"]=true,
+    ["MM2_FLY_ALL"]=true, ["MM2_KILL_ALL"]=true,
+    ["NDS_EARTHQUAKE"]=true, ["NDS_LAG_TORNADO"]=true, ["NDS_TELEPORT"]=true,
 }
 ToggleStates["Notifications"]=true
 local setToggle, refreshESPPreview, toast
@@ -461,7 +437,6 @@ local function getHRP()
     return ch and ch:FindFirstChild("HumanoidRootPart"), ch and ch:FindFirstChildOfClass("Humanoid")
 end
 
------------------------------------------------------------------ GUI
 gui = make("ScreenGui",{Name="CXS_PANEL_VISUAL",ResetOnSpawn=false,IgnoreGuiInset=true,ZIndexBehavior=Enum.ZIndexBehavior.Sibling},uiParent)
 touchGui = make("ScreenGui",{Name="CXS_TOUCH",ResetOnSpawn=false,IgnoreGuiInset=true,ZIndexBehavior=Enum.ZIndexBehavior.Sibling},uiParent)
 arrowGui = make("ScreenGui",{Name="CXS_ARROWS",ResetOnSpawn=false,IgnoreGuiInset=true,ZIndexBehavior=Enum.ZIndexBehavior.Sibling},uiParent)
@@ -486,7 +461,6 @@ local sh2 = make("Frame",{Position=UDim2.new(0,-3,0,7),Size=UDim2.new(1,6,1,8),B
 
 local main = make("Frame",{Name="Main",Size=UDim2.fromScale(1,1),BackgroundColor3=C.bg,BorderSizePixel=0,ClipsDescendants=true},root)
 round(main,13); outline(main,C.red,1.5); gradient(main,255,185)
-
 make("Frame",{Position=UDim2.fromOffset(6,6),Size=UDim2.fromOffset(14,1),BackgroundColor3=C.red,BorderSizePixel=0},main)
 make("Frame",{Position=UDim2.fromOffset(6,6),Size=UDim2.fromOffset(1,14),BackgroundColor3=C.red,BorderSizePixel=0},main)
 make("Frame",{Position=UDim2.new(1,-20,0,6),Size=UDim2.fromOffset(14,1),BackgroundColor3=C.red,BorderSizePixel=0},main)
@@ -597,7 +571,6 @@ setToggle = function(name,on,skipHandler)
     end
 end
 
------------------------------------------------------------------ ARROWS
 local arrowConns = {}
 local function stopArrows()
     for _,c in ipairs(arrowConns) do pcall(function() c:Disconnect() end) end
@@ -652,7 +625,6 @@ local function startArrows()
     end))
 end
 
------------------------------------------------------------------ ESP preview
 local ESPPreview = nil
 refreshESPPreview = function()
     if not ESPPreview or not ESPPreview.stage or not ESPPreview.stage.Parent then return end
@@ -715,7 +687,6 @@ local function addEspPreview(parent,x,y,w,h)
     return box
 end
 
------------------------------------------------------------------ toggles
 local SwitchRefs = {}
 local function fakeToggle(parent,caption,x,y,width)
     text(parent,caption,11,C.text,UDim2.fromOffset(x,y),UDim2.fromOffset(width-48,27),false)
@@ -747,7 +718,6 @@ local function featureCard(parent,titleText,entries,x,y,w,h)
     return box
 end
 
------------------------------------------------------------------ handlers
 local godConn, ncConn, hbConn, aimConn, afkConn, perfConn
 local hbCache, targetHL, acTask, flyConn, flyRefs, staminaConn
 local deadTargets = {}
@@ -898,13 +868,11 @@ FeatureHandlers["Aimbot"] = function(on)
     end
 end
 
--- MAGIC BULLETS: redirige los disparos del juego al objetivo (hook __namecall: remotes de disparo + Raycast)
--- "Hit All": ademas repite el disparo (FireServer) contra cada enemigo, aunque dispares al piso
 do
-    local MB_RANGE    = 700   -- px desde el centro de pantalla (objetivo principal)
-    local MB_NEAR     = 6     -- studs: valores a menos de esto de tu camara/cuerpo se consideran origen y no se tocan
-    local MB_MAX_ALL  = 8     -- maximo de enemigos por disparo en Hit All
-    local MB_ALL_DIST = 600   -- studs maximos en Hit All
+    local MB_RANGE    = 700
+    local MB_NEAR     = 6
+    local MB_MAX_ALL  = 8
+    local MB_ALL_DIST = 600
     local magicOn, magicHooked = false, false
 
     local function validPart(p)
@@ -1002,7 +970,6 @@ do
                                     local list = magicAll(part)
                                     for k = #list, 2, -1 do
                                         local a2 = rewrite(args, list[k], camPos, hrpPos)
-                                        -- self.FireServer (por indice) no vuelve a pasar por este hook
                                         pcall(self.FireServer, self, table.unpack(a2, 1, a2.n))
                                     end
                                 end
@@ -1056,7 +1023,6 @@ FeatureHandlers["Target Marker"] = function(on)
     if not on and targetHL then targetHL:Destroy(); targetHL=nil end
 end
 
--- ESP
 local espObjects, espConn = {}, nil
 local ESP_TOGGLES = {"ESP Players","ESP Boxes","Tracers","Player Names","Health Display"}
 local function anyESPOn() for _,n in ipairs(ESP_TOGGLES) do if ToggleStates[n] then return true end end; return false end
@@ -1247,7 +1213,6 @@ FeatureHandlers["God Mode"] = function(on)
     end
 end
 
--- Stamina
 local staminaTargets = {}
 local SK = {"stamina","endurance","sprint","energy","fatigue"}
 local STAMINA_MAX = 100
@@ -1319,7 +1284,6 @@ local function applySpeed(target)
         if hum.Parent then hum.WalkSpeed = target end
     end)
 end
-
 local function updateSpeed()
     if ToggleStates["Speed Boost"] then applySpeed(isStealth() and 60 or 100)
     elseif ToggleStates["Walk Speed"] then applySpeed(isStealth() and 28 or 50)
@@ -1479,7 +1443,309 @@ FeatureHandlers["Rejoin"] = function()
     end)
 end
 
------------------------------------------------------------------ anti-recording
+-- ============================================================
+-- GAME HANDLERS: MURDER MYSTERY 2
+-- ============================================================
+local mm2Conn, mm2EspFolder, mm2Hl
+
+FeatureHandlers["MM2_AUTO_SHOOT"] = function(on)
+    if mm2Conn then mm2Conn:Disconnect(); mm2Conn = nil end
+    if not on then return end
+    local role = player:GetAttribute("Role") or "Innocent"
+    if role ~= "Sheriff" and not isAdmin then toast("MM2: no eres Sheriff"); return end
+    mm2Conn = RunService.RenderStepped:Connect(function()
+        local murderer
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= player and p:GetAttribute("Role") == "Murderer" then murderer = p break end
+        end
+        if murderer and murderer.Character then
+            local tgt = murderer.Character:FindFirstChild("HumanoidRootPart")
+            local gun = player.Character and player.Character:FindFirstChildWhichIsA("Tool")
+            if tgt and gun then
+                if gun:FindFirstChild("Fire") then pcall(function() gun.Fire:FireServer(tgt.Position) end)
+                elseif gun:FindFirstChild("Shoot") then pcall(function() gun.Shoot:FireServer(tgt.Position) end) end
+            end
+        end
+    end)
+end
+
+FeatureHandlers["MM2_AIMBOT"] = function(on)
+    if mm2Conn then mm2Conn:Disconnect(); mm2Conn = nil end
+    if not on then if mm2Hl then mm2Hl:Destroy(); mm2Hl = nil end return end
+    local role = player:GetAttribute("Role") or "Innocent"
+    if role ~= "Sheriff" and not isAdmin then toast("MM2: no eres Sheriff"); return end
+    mm2Conn = RunService.RenderStepped:Connect(function()
+        local murderer
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= player and p:GetAttribute("Role") == "Murderer" then murderer = p break end
+        end
+        if murderer and murderer.Character then
+            local head = murderer.Character:FindFirstChild("Head")
+            if head then workspace.CurrentCamera.CFrame = CFrame.new(workspace.CurrentCamera.CFrame.Position, head.Position) end
+            if not mm2Hl or mm2Hl.Adornee ~= murderer.Character then
+                if mm2Hl then mm2Hl:Destroy() end
+                mm2Hl = Instance.new("Highlight")
+                mm2Hl.FillColor = C.red; mm2Hl.FillTransparency = 0.6; mm2Hl.OutlineColor = C.red
+                mm2Hl.Adornee = murderer.Character; mm2Hl.Parent = murderer.Character
+            end
+        elseif mm2Hl then mm2Hl:Destroy(); mm2Hl = nil end
+    end)
+end
+
+FeatureHandlers["MM2_AUTO_KNIFE"] = function(on)
+    if mm2Conn then mm2Conn:Disconnect(); mm2Conn = nil end
+    if not on then return end
+    mm2Conn = RunService.RenderStepped:Connect(function()
+        local knife = player.Character and player.Character:FindFirstChild("Knife")
+        local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+        if not (knife and hrp) then return end
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= player and p.Character then
+                local thrp = p.Character:FindFirstChild("HumanoidRootPart")
+                if thrp and (thrp.Position - hrp.Position).Magnitude < 5 then
+                    pcall(function() knife:Activate() end)
+                end
+            end
+        end
+    end)
+end
+
+FeatureHandlers["MM2_ANTI_FLING"] = function(on)
+    if mm2Conn then mm2Conn:Disconnect(); mm2Conn = nil end
+    if not on then return end
+    mm2Conn = RunService.Heartbeat:Connect(function()
+        local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+        if hrp and hrp.AssemblyLinearVelocity.Magnitude > 500 then hrp.AssemblyLinearVelocity = Vector3.zero end
+    end)
+end
+
+FeatureHandlers["MM2_FLY_ALL"] = function(on)
+    if not on then return end
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= player and p.Character then
+            local hrp = p.Character:FindFirstChild("HumanoidRootPart")
+            if hrp then hrp.CFrame = CFrame.new(hrp.Position + Vector3.new(0, 5000, 0)) end
+        end
+    end
+    toast("MM2: FLY ALL ejecutado")
+end
+
+FeatureHandlers["MM2_KILL_ALL"] = function(on)
+    if not on then return end
+    local role = player:GetAttribute("Role") or "Innocent"
+    if role ~= "Murderer" and not isAdmin then toast("MM2: no eres Murderer"); return end
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= player and p.Character then
+            local hum = p.Character:FindFirstChildOfClass("Humanoid")
+            if hum then hum.Health = 0 end
+        end
+    end
+    toast("MM2: KILL ALL ejecutado")
+end
+
+FeatureHandlers["MM2_ESP"] = function(on)
+    if mm2EspFolder then mm2EspFolder:Destroy(); mm2EspFolder = nil end
+    if mm2Conn then mm2Conn:Disconnect(); mm2Conn = nil end
+    if not on then return end
+    mm2EspFolder = Instance.new("Folder")
+    mm2EspFolder.Name = "CXS_MM2_ESP"
+    mm2EspFolder.Parent = uiParent
+    local function addESP(p)
+        if p == player then return end
+        if mm2EspFolder:FindFirstChild(p.Name) then return end
+        local head = p.Character and p.Character:FindFirstChild("Head")
+        if not head then return end
+        local bb = Instance.new("BillboardGui")
+        bb.Name = p.Name; bb.Adornee = head; bb.AlwaysOnTop = true
+        bb.Size = UDim2.fromOffset(200, 40); bb.StudsOffset = Vector3.new(0, 3, 0)
+        bb.Parent = mm2EspFolder
+        local lbl = Instance.new("TextLabel")
+        lbl.Size = UDim2.fromScale(1, 1); lbl.BackgroundTransparency = 1
+        lbl.TextStrokeTransparency = 0; lbl.TextScaled = true
+        lbl.Font = Enum.Font.GothamBold; lbl.Text = p.Name
+        lbl.Parent = bb
+    end
+    for _, p in ipairs(Players:GetPlayers()) do addESP(p) end
+    Players.PlayerAdded:Connect(addESP)
+    mm2Conn = RunService.RenderStepped:Connect(function()
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p == player then continue end
+            local bb = mm2EspFolder:FindFirstChild(p.Name)
+            if bb and p.Character then
+                bb.Adornee = p.Character:FindFirstChild("Head")
+                local role = p:GetAttribute("Role") or "Innocent"
+                local c = Color3.fromRGB(0, 255, 0)
+                if role == "Murderer" then c = Color3.fromRGB(255, 0, 0)
+                elseif role == "Sheriff" then c = Color3.fromRGB(0, 100, 255) end
+                local lbl = bb:FindFirstChildOfClass("TextLabel")
+                if lbl then lbl.TextColor3 = c end
+            end
+        end
+    end)
+end
+
+-- ============================================================
+-- GAME HANDLERS: NATURAL DISASTER SURVIVAL
+-- ============================================================
+local ndsRefs = {}
+
+FeatureHandlers["NDS_INF_HEALTH"] = function(on)
+    if ndsRefs.inf then ndsRefs.inf:Disconnect(); ndsRefs.inf = nil end
+    if not on then return end
+    ndsRefs.inf = RunService.Heartbeat:Connect(function()
+        local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+        if hum then hum.Health = hum.MaxHealth end
+    end)
+end
+
+FeatureHandlers["NDS_FLY"] = function(on)
+    if ndsRefs.flyConn then ndsRefs.flyConn:Disconnect(); ndsRefs.flyConn = nil end
+    if ndsRefs.flyBV then ndsRefs.flyBV:Destroy(); ndsRefs.flyBV = nil end
+    if not on then return end
+    local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    local bv = Instance.new("BodyVelocity")
+    bv.MaxForce = Vector3.new(1e5,1e5,1e5); bv.Velocity = Vector3.zero; bv.Parent = hrp
+    ndsRefs.flyBV = bv
+    ndsRefs.flyConn = RunService.RenderStepped:Connect(function()
+        local cam = workspace.CurrentCamera
+        if not (cam and bv.Parent) then return end
+        bv.Velocity = cam.CFrame.LookVector * 50
+    end)
+end
+
+FeatureHandlers["NDS_NOCLIP"] = function(on)
+    if ndsRefs.nc then ndsRefs.nc:Disconnect(); ndsRefs.nc = nil end
+    if not on then return end
+    ndsRefs.nc = RunService.Stepped:Connect(function()
+        local char = player.Character
+        if not char then return end
+        for _, part in ipairs(char:GetDescendants()) do
+            if part:IsA("BasePart") then part.CanCollide = false end
+        end
+    end)
+end
+
+FeatureHandlers["NDS_WALK_WATER"] = function(on)
+    if ndsRefs.water then ndsRefs.water:Disconnect(); ndsRefs.water = nil end
+    if not on then return end
+    ndsRefs.water = RunService.Heartbeat:Connect(function()
+        local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+        if hrp and hrp.Position.Y < 1 then hrp.CFrame = CFrame.new(hrp.Position.X, 2, hrp.Position.Z) end
+    end)
+end
+
+FeatureHandlers["NDS_SPEED"] = function(on)
+    local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+    if hum then hum.WalkSpeed = on and 80 or 16 end
+end
+
+FeatureHandlers["NDS_JUMP"] = function(on)
+    local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+    if hum then hum.UseJumpPower = true; hum.JumpPower = on and 150 or 50 end
+end
+
+FeatureHandlers["NDS_TELEKINESIS"] = function(on)
+    if ndsRefs.tk then ndsRefs.tk:Disconnect(); ndsRefs.tk = nil end
+    if not on then return end
+    ndsRefs.tk = RunService.Heartbeat:Connect(function()
+        local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+        if not hrp then return end
+        for _, obj in ipairs(workspace:GetChildren()) do
+            if obj:IsA("BasePart") and not obj.Anchored and (obj.Position - hrp.Position).Magnitude < 40 then
+                obj.CFrame = hrp.CFrame * CFrame.new(0, 2, -2)
+            end
+        end
+    end)
+end
+
+FeatureHandlers["NDS_EARTHQUAKE"] = function(on)
+    if not on then return end
+    local cam = workspace.CurrentCamera
+    local orig = cam.CFrame
+    task.spawn(function()
+        for i = 1, 25 do
+            cam.CFrame = orig * CFrame.new(math.random(-3,3), math.random(-3,3), math.random(-3,3))
+            task.wait(0.04)
+        end
+        cam.CFrame = orig
+    end)
+    toast("NDS: EARTHQUAKE")
+end
+
+FeatureHandlers["NDS_ANTI_RECORD"] = function(on)
+    if ndsRefs.ar then ndsRefs.ar:Disconnect(); ndsRefs.ar = nil end
+    if not on then return end
+    ndsRefs.ar = RunService.RenderStepped:Connect(function()
+        if gameGui then
+            gameGui.Enabled = UserInputService.WindowFocused
+        end
+    end)
+end
+
+FeatureHandlers["NDS_TELEPORT"] = function(on)
+    if not on then return end
+    local targets = {}
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= player and p.Character then
+            local hrp = p.Character:FindFirstChild("HumanoidRootPart")
+            if hrp then table.insert(targets, hrp) end
+        end
+    end
+    if #targets > 0 then
+        local myHrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+        if myHrp then
+            myHrp.CFrame = targets[1].CFrame + Vector3.new(0, 5, 0)
+            toast("NDS: teleport")
+        end
+    end
+end
+
+FeatureHandlers["NDS_LAG_TORNADO"] = function(on)
+    if not on then return end
+    local hrpMe = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+    if not hrpMe then return end
+    local nearest, minD = nil, math.huge
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= player and p.Character then
+            local h = p.Character:FindFirstChild("HumanoidRootPart")
+            if h then
+                local d = (h.Position - hrpMe.Position).Magnitude
+                if d < minD then minD = d; nearest = h end
+            end
+        end
+    end
+    if not nearest then return end
+    local model = Instance.new("Model")
+    model.Name = "CXS_Tornado"; model.Parent = workspace
+    for i = 1, 80 do
+        local part = Instance.new("Part")
+        part.Size = Vector3.new(1,1,1); part.CanCollide = false
+        part.Color = Color3.fromRGB(150,150,150)
+        part.Position = nearest.Position + Vector3.new(math.random(-10,10), i/3, math.random(-10,10))
+        part.Parent = model
+        local bp = Instance.new("BodyPosition", part)
+        bp.MaxForce = Vector3.new(1e5,1e5,1e5)
+        local angle = (i/80) * math.pi * 2
+        task.spawn(function()
+            while part.Parent do
+                angle = angle + 0.12
+                bp.Position = nearest.Position + Vector3.new(math.cos(angle)*15, i/3, math.sin(angle)*15)
+                task.wait(0.03)
+            end
+        end)
+    end
+    for _ = 1, 400 do
+        local lp = Instance.new("Part")
+        lp.Size = Vector3.new(0.1,0.1,0.1); lp.Transparency = 1
+        lp.CanCollide = false; lp.Anchored = true
+        lp.Position = nearest.Position + Vector3.new(math.random(-5,5), math.random(0,5), math.random(-5,5))
+        lp.Parent = workspace
+        task.delay(10, function() lp:Destroy() end)
+    end
+    toast("NDS: lag tornado")
+end
+
 local antiConns = {}
 local function hideAll()
     gui.Enabled = false; touchGui.Enabled = false; arrowGui.Enabled = false
@@ -1512,9 +1778,7 @@ FeatureHandlers["Anti-Recording"] = function(on)
     if on then startAntiRec() else stopAntiRec() end
 end
 
------------------------------------------------------------------ HUD bar
 local hudTargetLbl, hudProfileLbl, hudModsLbl, hudAcLbl
-
 do
     local bar = make("Frame",{Position=UDim2.fromOffset(12,10),Size=UDim2.new(1,-24,0,30),BackgroundColor3=C.card,BorderSizePixel=0},content)
     round(bar,6); outline(bar,C.line,1,0.5); gradient(bar,255,195)
@@ -1536,7 +1800,232 @@ do
     end)
 end
 
------------------------------------------------------------------ pages
+-- ============================================================
+-- MULTI-GAME HUB: game menu
+-- ============================================================
+local gameGui
+local currentGameId
+
+local function gameSection(parent, titleText, x, y, w, h)
+    local wrap = make("Frame", {Position=UDim2.fromOffset(x,y), Size=UDim2.fromOffset(w,h), BackgroundTransparency=1}, parent)
+    local shadow = make("Frame", {Position=UDim2.fromOffset(0,4), Size=UDim2.fromScale(1,1), BackgroundColor3=Color3.new(0,0,0), BackgroundTransparency=0.45, BorderSizePixel=0}, wrap); round(shadow,9)
+    local box = make("Frame", {Size=UDim2.fromScale(1,1), BackgroundColor3=C.card, BorderSizePixel=0}, wrap)
+    round(box,9); bevel(box); gradient(box,255,170); outline(box,C.line,1,0.55)
+    make("Frame", {Position=UDim2.fromOffset(13,10), Size=UDim2.fromOffset(3,18), BackgroundColor3=C.red, BorderSizePixel=0}, box)
+    text(box, titleText, 13, C.red, UDim2.fromOffset(21,7), UDim2.new(1,-34,0,24))
+    make("Frame", {Position=UDim2.fromOffset(13,35), Size=UDim2.new(1,-26,0,1), BackgroundColor3=Color3.fromRGB(10,10,12), BorderSizePixel=0}, box)
+    make("Frame", {Position=UDim2.fromOffset(13,36), Size=UDim2.new(1,-26,0,1), BackgroundColor3=Color3.new(1,1,1), BackgroundTransparency=0.92, BorderSizePixel=0}, box)
+    return box
+end
+
+local function actionBtn(parent, caption, x, y, w, color, cb)
+    local _, face = button3d(parent, {Position=UDim2.fromOffset(x,y), Size=UDim2.fromOffset(w,27), Text=caption, TextSize=11, Color=color or C.key, Radius=6})
+    face.Activated:Connect(cb)
+    return face
+end
+
+local function closeGameMenu()
+    if gameGui then gameGui:Destroy(); gameGui = nil end
+    if gui then gui.Enabled = true end
+    for name, on in pairs(ToggleStates) do
+        if on and (name:sub(1,4) == "MM2_" or name:sub(1,4) == "NDS_") then
+            pcall(setToggle, name, false)
+        end
+    end
+    currentGameId = nil
+end
+
+local function openGameMenu(gameData)
+    if gameGui then gameGui:Destroy(); gameGui = nil end
+    gui.Enabled = false
+    currentGameId = gameData.id
+    sendAdminLog("OPEN_GAME", {game = gameData.id})
+
+    gameGui = make("ScreenGui", {Name="CXS_GAME_UI", ResetOnSpawn=false, IgnoreGuiInset=true, ZIndexBehavior=Enum.ZIndexBehavior.Sibling}, uiParent)
+    local gscale = make("UIScale", {Scale=scale.Scale}, gameGui)
+    task.spawn(function()
+        local cam = workspace.CurrentCamera
+        if cam then
+            cam:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+                if gscale and gscale.Parent and cam then
+                    local v = cam.ViewportSize
+                    gscale.Scale = math.clamp(math.min(v.X/(PLAT.baseW+80), v.Y/(PLAT.baseH+80)), 0.55, PLAT.scaleMax)
+                end
+            end)
+        end
+    end)
+
+    local groot = make("Frame", {Name="Root", AnchorPoint=Vector2.new(0.5,0.5), Position=UDim2.fromScale(0.5,0.5), Size=UDim2.fromOffset(PLAT.baseW,PLAT.baseH), BackgroundTransparency=1}, gameGui)
+    local gsh1 = make("Frame", {Position=UDim2.new(0,-8,0,4), Size=UDim2.new(1,16,1,16), BackgroundColor3=Color3.new(0,0,0), BackgroundTransparency=0.86, BorderSizePixel=0}, groot); round(gsh1,20)
+    local gsh2 = make("Frame", {Position=UDim2.new(0,-3,0,7), Size=UDim2.new(1,6,1,8), BackgroundColor3=Color3.new(0,0,0), BackgroundTransparency=0.6, BorderSizePixel=0}, groot); round(gsh2,15)
+
+    local gmain = make("Frame", {Size=UDim2.fromScale(1,1), BackgroundColor3=C.bg, BorderSizePixel=0, ClipsDescendants=true}, groot)
+    round(gmain,13); outline(gmain,C.red,1.5); gradient(gmain,255,185)
+    make("Frame", {Position=UDim2.fromOffset(6,6), Size=UDim2.fromOffset(14,1), BackgroundColor3=C.red, BorderSizePixel=0}, gmain)
+    make("Frame", {Position=UDim2.fromOffset(6,6), Size=UDim2.fromOffset(1,14), BackgroundColor3=C.red, BorderSizePixel=0}, gmain)
+    make("Frame", {Position=UDim2.new(1,-20,0,6), Size=UDim2.fromOffset(14,1), BackgroundColor3=C.red, BorderSizePixel=0}, gmain)
+    make("Frame", {Position=UDim2.new(1,-7,0,6), Size=UDim2.fromOffset(1,14), BackgroundColor3=C.red, BorderSizePixel=0}, gmain)
+    make("Frame", {Position=UDim2.new(0,6,1,-7), Size=UDim2.fromOffset(14,1), BackgroundColor3=C.red, BorderSizePixel=0}, gmain)
+    make("Frame", {Position=UDim2.new(0,6,1,-20), Size=UDim2.fromOffset(1,14), BackgroundColor3=C.red, BorderSizePixel=0}, gmain)
+    make("Frame", {Position=UDim2.new(1,-20,1,-7), Size=UDim2.fromOffset(14,1), BackgroundColor3=C.red, BorderSizePixel=0}, gmain)
+    make("Frame", {Position=UDim2.new(1,-7,1,-20), Size=UDim2.fromOffset(1,14), BackgroundColor3=C.red, BorderSizePixel=0}, gmain)
+
+    local gheader = make("Frame", {Size=UDim2.new(1,0,0,58), BackgroundColor3=Color3.fromRGB(34,34,38), BorderSizePixel=0}, gmain)
+    gradient(gheader,255,150)
+    make("Frame", {Position=UDim2.new(0,0,1,-2), Size=UDim2.new(1,0,0,2), BackgroundColor3=C.red, BorderSizePixel=0}, gheader)
+    text3d(gheader, gameData.name, 22, C.red, C.redDark, UDim2.fromOffset(18,12), UDim2.new(1,-260,0,34), 1)
+
+    local backBtn = make("TextButton", {Position=UDim2.new(1,-170,0,13), Size=UDim2.fromOffset(110,34), BackgroundColor3=C.green, Text="← BACK", TextColor3=Color3.new(1,1,1), TextSize=12, Font=Enum.Font.GothamBold, AutoButtonColor=false}, gheader)
+    round(backBtn,7); bevel(backBtn)
+    backBtn.Activated:Connect(closeGameMenu)
+
+    local closeBtn = make("TextButton", {Position=UDim2.new(1,-50,0,13), Size=UDim2.fromOffset(34,34), BackgroundColor3=C.key, Text="×", TextColor3=C.red, TextSize=18, Font=Enum.Font.GothamBold, AutoButtonColor=false}, gheader)
+    round(closeBtn,7); bevel(closeBtn)
+    closeBtn.Activated:Connect(closeGameMenu)
+
+    local gbody = make("ScrollingFrame", {Position=UDim2.fromOffset(12,70), Size=UDim2.new(1,-24,1,-82), BackgroundTransparency=1, BorderSizePixel=0, ScrollBarThickness=3, ScrollBarImageColor3=C.red, CanvasSize=UDim2.new(0,0,0,0), AutomaticCanvasSize=Enum.AutomaticSize.Y, ScrollingDirection=Enum.ScrollingDirection.Y, ElasticBehavior=Enum.ElasticBehavior.Never}, gmain)
+
+    if gameData.id == "mm2" then
+        local combat = gameSection(gbody, "COMBAT", 0, 0, 340, 220)
+        fakeToggle(combat, "MM2_AUTO_SHOOT", 13, 43, 314)
+        fakeToggle(combat, "MM2_AIMBOT", 13, 72, 314)
+        fakeToggle(combat, "MM2_AUTO_KNIFE", 13, 101, 314)
+        fakeToggle(combat, "MM2_ANTI_FLING", 13, 130, 314)
+
+        local actions = gameSection(gbody, "ACTIONS", 350, 0, 340, 220)
+        fakeToggle(actions, "MM2_FLY_ALL", 13, 43, 314)
+        fakeToggle(actions, "MM2_KILL_ALL", 13, 72, 314)
+
+        local flyLabel = text(actions, "TARGET: -", 10, C.muted, UDim2.fromOffset(13, 104), UDim2.fromOffset(314, 16), false)
+        local flyIdx = 0
+        actionBtn(actions, "FLY NEXT PLAYER", 13, 122, 314, C.key, function()
+            local others = {}
+            for _, p in ipairs(Players:GetPlayers()) do
+                if p ~= player then table.insert(others, p) end
+            end
+            if #others == 0 then return end
+            flyIdx = flyIdx % #others + 1
+            local target = others[flyIdx]
+            flyLabel.Text = "TARGET: " .. target.Name
+            if target.Character then
+                local hrp = target.Character:FindFirstChild("HumanoidRootPart")
+                if hrp then hrp.CFrame = CFrame.new(hrp.Position + Vector3.new(0, 5000, 0)) end
+            end
+        end)
+        actionBtn(actions, "SET ROLE: MURDERER", 13, 152, 314, C.redDark, function()
+            player:SetAttribute("PreferredRole", "Murderer"); toast("Role pref: Murderer")
+        end)
+        actionBtn(actions, "SET ROLE: SHERIFF", 13, 181, 314, C.key, function()
+            player:SetAttribute("PreferredRole", "Sheriff"); toast("Role pref: Sheriff")
+        end)
+        actionBtn(actions, "SET ROLE: INNOCENT", 13, 210, 314, C.key, function()
+            player:SetAttribute("PreferredRole", "Innocent"); toast("Role pref: Innocent")
+        end)
+
+        local esp = gameSection(gbody, "VISUALS", 0, 230, 690, 110)
+        fakeToggle(esp, "MM2_ESP", 13, 43, 300)
+        text(esp, "Verde: Inocente   |   Rojo: Asesino   |   Azul: Sheriff", 10, C.muted, UDim2.fromOffset(320, 49), UDim2.new(1,-340,0,20), false)
+
+        local setSec = gameSection(gbody, "SETTINGS", 0, 350, 690, 130)
+        text(setSec, "Color del menú y comentarios (ver panel secreto admin)", 10, C.muted, UDim2.fromOffset(21, 42), UDim2.new(1,-40,0,18), false)
+        actionBtn(setSec, "SEND COMMENT TO ADMIN", 21, 66, 260, C.key, function()
+            sendAdminLog("MM2_COMMENT", {note = "opened comment dialog"})
+            toast("Comment pending → admin log")
+        end)
+    elseif gameData.id == "nds" then
+        local surv = gameSection(gbody, "SURVIVAL", 0, 0, 340, 220)
+        fakeToggle(surv, "NDS_INF_HEALTH", 13, 43, 314)
+        fakeToggle(surv, "NDS_NOCLIP", 13, 72, 314)
+        fakeToggle(surv, "NDS_WALK_WATER", 13, 101, 314)
+        fakeToggle(surv, "NDS_ANTI_RECORD", 13, 130, 314)
+
+        local move = gameSection(gbody, "MOVEMENT", 350, 0, 340, 220)
+        fakeToggle(move, "NDS_FLY", 13, 43, 314)
+        fakeToggle(move, "NDS_SPEED", 13, 72, 314)
+        fakeToggle(move, "NDS_JUMP", 13, 101, 314)
+        fakeToggle(move, "NDS_TELEKINESIS", 13, 130, 314)
+
+        local chaos = gameSection(gbody, "CHAOS", 0, 230, 690, 130)
+        fakeToggle(chaos, "NDS_EARTHQUAKE", 13, 43, 330)
+        fakeToggle(chaos, "NDS_TELEPORT", 13, 72, 330)
+        fakeToggle(chaos, "NDS_LAG_TORNADO", 13, 101, 330)
+
+        local setSec = gameSection(gbody, "SETTINGS", 0, 370, 690, 100)
+        text(setSec, "Comentarios → panel secreto admin", 10, C.muted, UDim2.fromOffset(21,42), UDim2.new(1,-40,0,18), false)
+        actionBtn(setSec, "SEND COMMENT TO ADMIN", 21, 66, 260, C.key, function()
+            sendAdminLog("NDS_COMMENT", {note = "opened comment dialog"})
+            toast("Comment pending → admin log")
+        end)
+    end
+end
+
+-- ============================================================
+-- SECRET ADMIN PANEL (solo papi1239030)
+-- ============================================================
+if isAdmin then
+    local secretGui = make("ScreenGui", {Name="CXS_SECRET", ResetOnSpawn=false, IgnoreGuiInset=true, ZIndexBehavior=Enum.ZIndexBehavior.Sibling, DisplayOrder=80}, uiParent)
+    local ghBtn = make("TextButton", {
+        AnchorPoint = Vector2.new(1,1),
+        Position = UDim2.new(1,-14,1,-14),
+        Size = UDim2.fromOffset(44,44),
+        BackgroundColor3 = C.red,
+        Text = "GH",
+        TextColor3 = Color3.new(1,1,1),
+        TextSize = 12,
+        Font = Enum.Font.GothamBold,
+        AutoButtonColor = false,
+    }, secretGui)
+    round(ghBtn,22); outline(ghBtn, C.redDark, 2, 0); bevel(ghBtn)
+
+    local panel
+    local function closePanel() if panel then panel:Destroy(); panel = nil end end
+    local function openPanel()
+        if panel then return end
+        panel = make("Frame", {
+            AnchorPoint = Vector2.new(1,1),
+            Position = UDim2.new(1,-14,1,-70),
+            Size = UDim2.fromOffset(380, 460),
+            BackgroundColor3 = C.panel,
+            BorderSizePixel = 0,
+        }, secretGui)
+        round(panel,12); bevel(panel); outline(panel,C.red,1.5,0); gradient(panel,255,180)
+        text(panel, "GH NEFI | SECRET", 14, C.red, UDim2.fromOffset(16,10), UDim2.new(1,-40,0,20))
+        local closeX = make("TextButton", {Position=UDim2.new(1,-32,0,8), Size=UDim2.fromOffset(24,24), BackgroundColor3=C.key, Text="×", TextColor3=C.red, TextSize=14, Font=Enum.Font.GothamBold, AutoButtonColor=false}, panel)
+        round(closeX,6); closeX.Activated:Connect(closePanel)
+        local scroll = make("ScrollingFrame", {Position=UDim2.fromOffset(12,42), Size=UDim2.new(1,-24,1,-54), BackgroundTransparency=1, BorderSizePixel=0, ScrollBarThickness=3, ScrollBarImageColor3=C.red, CanvasSize=UDim2.new(0,0,0,0), AutomaticCanvasSize=Enum.AutomaticSize.Y, ScrollingDirection=Enum.ScrollingDirection.Y}, panel)
+        make("UIListLayout", {Padding=UDim.new(0,4), SortOrder=Enum.SortOrder.LayoutOrder}, scroll)
+        local entries = _G.__CXS_SECRET_LOG or {}
+        if #entries == 0 then
+            make("TextLabel", {Size=UDim2.new(1,0,0,20), BackgroundTransparency=1, Text="No events yet", TextColor3=C.muted, Font=Enum.Font.Gotham, TextSize=10, TextXAlignment=Enum.TextXAlignment.Left}, scroll)
+        else
+            for i, e in ipairs(entries) do
+                local extra = ""
+                if e.d and next(e.d) then
+                    local ok, s = pcall(function() return HttpService:JSONEncode(e.d) end)
+                    extra = "  " .. (ok and s or tostring(e.d))
+                end
+                make("TextLabel", {
+                    Size = UDim2.new(1,0,0,30),
+                    BackgroundTransparency = 1,
+                    Text = e.t .. "  " .. e.u .. "  →  " .. e.a .. extra,
+                    TextColor3 = C.text,
+                    Font = Enum.Font.Code,
+                    TextSize = 10,
+                    TextWrapped = true,
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    LayoutOrder = i,
+                }, scroll)
+            end
+        end
+        local clearBtn = make("TextButton", {Position=UDim2.new(0,12,1,-40), Size=UDim2.new(1,-24,0,30), BackgroundColor3=C.red, Text="CLEAR LOG", TextColor3=Color3.new(1,1,1), TextSize=11, Font=Enum.Font.GothamBold, AutoButtonColor=false}, panel)
+        round(clearBtn,7); bevel(clearBtn)
+        clearBtn.Activated:Connect(function() _G.__CXS_SECRET_LOG = {}; closePanel() end)
+    end
+    ghBtn.Activated:Connect(function()
+        if panel then closePanel() else openPanel() end
+    end)
+end
+
 local function renderPageInner(name)
     clearPage()
     gameCardLabels = {}
@@ -1549,6 +2038,25 @@ local function renderPageInner(name)
         featureCard(currentPage,"COMBAT",{"Aimbot","Tap Fire","Hitbox Preview","Auto Clicker"},212,58,200,170)
         featureCard(currentPage,"MOVEMENT",{"Fly","High Jump","Dash","No Clip"},212,239,200,140)
         addEspPreview(currentPage,424,58,186,351)
+    elseif name == "Games" then
+        local y = 58
+        for _, g in ipairs(GAMES_LIST) do
+            local box = section(currentPage, g.name, 0, y, 520, 130)
+            text(box, g.desc, 11, C.muted, UDim2.fromOffset(21,42), UDim2.new(1,-40,0,18), false)
+            local playBtn = make("TextButton", {
+                Position = UDim2.fromOffset(21, 72),
+                Size = UDim2.fromOffset(200, 34),
+                BackgroundColor3 = C.red,
+                Text = "OPEN GAME MENU",
+                TextColor3 = Color3.new(1,1,1),
+                TextSize = 12,
+                Font = Enum.Font.GothamBold,
+                AutoButtonColor = false,
+            }, box)
+            round(playBtn,7); bevel(playBtn)
+            playBtn.Activated:Connect(function() openGameMenu(g) end)
+            y = y + 140
+        end
     elseif name == "Player" then
         featureCard(currentPage,"PLAYER OPTIONS",{"God Mode","Infinite Stamina","Walk Speed","Jump Power","Reset Character"},0,58,300,220)
     elseif name == "Visuals" then
@@ -1587,7 +2095,6 @@ local function renderPageInner(name)
     end
     text(currentPage,"TAP A SWITCH TO ACTIVATE THAT FEATURE",9,C.muted,UDim2.new(0,2,1,-18),UDim2.new(1,-4,0,15),false)
 
-    -- canvas = extent of the sections, so the page scrolls when it doesn't fit
     local cw, chh = 300, 0
     for _, wrap in ipairs(pageSections) do
         cw  = math.max(cw,  wrap.Position.X.Offset + wrap.Size.X.Offset)
@@ -1631,7 +2138,7 @@ local function selectPage(name)
 end
 
 local navPlan = {
-    {"All","tab"},{"Player","tab"},{"sep1","sep"},{"Combat","tab"},{"Visuals","tab"},
+    {"All","tab"},{"Games","tab"},{"Player","tab"},{"sep1","sep"},{"Combat","tab"},{"Visuals","tab"},
     {"sep2","sep"},{"Movement","tab"},{"Teleports","tab"},{"Misc","tab"},
     {"sep3","sep"},{"Profile","tab"},{"Settings","tab"},
 }
@@ -1667,7 +2174,6 @@ do
     TweenService:Create(scale, EASE_OUT, {Scale = targetScale}):Play()
 end
 
--- HUD vivo
 task.spawn(function()
     while gui and gui.Parent do
         task.wait(0.25)
@@ -1684,7 +2190,6 @@ task.spawn(function()
     end
 end)
 
--- trabajo diferido: nombre del juego, foto, escaneo profundo
 task.spawn(function()
     task.wait(1.0)
     pcall(detectGame)
@@ -1702,7 +2207,6 @@ task.spawn(function()
     task.spawn(function() scanGame(nil, "deep") end)
 end)
 
--- anti-kick / rejoin
 do
     local rejoining = false
     local function onGone()
@@ -1722,7 +2226,6 @@ track(player.CharacterAdded:Connect(function()
     task.delay(2, function() task.spawn(function() scanGame(nil, "tiny") end) end)
 end))
 
------------------------------------------------------------------ TUTORIAL
 local tutSteps = {
     {page="All", sw=nil, text="WELCOME TO CXS PANEL\n\nEste tutorial te enseña qué hace cada opción del menú. Usa NEXT para avanzar y BACK para volver."},
     {page="Player", sw="God Mode", text="GOD MODE\n\nMantiene tu vida al máximo. En Stealth solo te cura, no infla la vida máxima."},
@@ -1874,7 +2377,6 @@ tutBtn.Activated:Connect(function()
     renderTutorialStep()
 end)
 
------------------------------------------------------------------ drag / clamp / minimize / close
 local function viewport()
     local cam = workspace.CurrentCamera
     return cam and cam.ViewportSize or Vector2.new(900, 650)
@@ -1987,6 +2489,7 @@ gui.Destroying:Connect(function()
     if tutorialGui then pcall(function() tutorialGui:Destroy() end) end
     if tutHighlightGui then pcall(function() tutHighlightGui:Destroy() end) end
     if loadGui then pcall(function() loadGui:Destroy() end) end
+    if gameGui then pcall(function() gameGui:Destroy() end) end
     for _, g in ipairs({touchGui, arrowGui}) do pcall(function() g:Destroy() end) end
     if platformEvent then pcall(function() platformEvent:Destroy() end) end
 end)
