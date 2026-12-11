@@ -1,4 +1,4 @@
--- CXS PANEL v2.1 — iOS GLASS | VISUAL ONLY
+-- CXS PANEL v2.2 — iOS MINIMAL | VISUAL ONLY
 local Players           = game:GetService("Players")
 local UserInputService  = game:GetService("UserInputService")
 local TweenService      = game:GetService("TweenService")
@@ -19,16 +19,16 @@ for _, n in ipairs({"CXS_PANEL_VISUAL","CXS_TOUCH","CXS_ARROWS","CXS_PLATFORM","
 end
 
 local C = {
-    -- iOS-inspired dark glass palette
-    bg=Color3.fromRGB(13,16,23), panel=Color3.fromRGB(27,31,42), card=Color3.fromRGB(38,44,57),
-    key=Color3.fromRGB(48,55,70), lip=Color3.fromRGB(8,11,17),
-    red=Color3.fromRGB(10,132,255), redLip=Color3.fromRGB(7,76,150), redDark=Color3.fromRGB(5,92,190),
-    text=Color3.fromRGB(248,250,255), muted=Color3.fromRGB(166,177,194),
-    line=Color3.fromRGB(145,164,190), off=Color3.fromRGB(76,84,99),
+    -- iOS utility-panel palette: near-black glass, soft graphite rows, system green switches
+    bg=Color3.fromRGB(7,8,10), panel=Color3.fromRGB(18,19,22), card=Color3.fromRGB(27,28,31),
+    key=Color3.fromRGB(35,36,40), lip=Color3.fromRGB(4,5,7),
+    red=Color3.fromRGB(220,222,228), redLip=Color3.fromRGB(10,11,14), redDark=Color3.fromRGB(145,150,160),
+    text=Color3.fromRGB(245,246,248), muted=Color3.fromRGB(164,166,172),
+    line=Color3.fromRGB(112,115,122), off=Color3.fromRGB(74,76,82),
     yellow=Color3.fromRGB(255,204,64),
     green=Color3.fromRGB(48,209,88),
     cyan=Color3.fromRGB(100,210,255),
-    selBg=Color3.fromRGB(35,91,153),
+    selBg=Color3.fromRGB(55,57,63),
 }
 
 local conns = {}
@@ -186,15 +186,14 @@ local root = make("Frame",{Name="Root",AnchorPoint=Vector2.new(0.5,0.5),Position
 local sh1 = make("Frame",{Position=UDim2.new(0,-8,0,4),Size=UDim2.new(1,16,1,16),BackgroundColor3=Color3.new(0,0,0),BackgroundTransparency=0.86,BorderSizePixel=0},root); round(sh1,20)
 local sh2 = make("Frame",{Position=UDim2.new(0,-3,0,7),Size=UDim2.new(1,6,1,8),BackgroundColor3=Color3.new(0,0,0),BackgroundTransparency=0.6,BorderSizePixel=0},root); round(sh2,15)
 
-local main = make("Frame",{Name="Main",Size=UDim2.fromScale(1,1),BackgroundColor3=C.bg,BackgroundTransparency=0.16,BorderSizePixel=0,ClipsDescendants=true},root)
-round(main,24); outline(main,Color3.fromRGB(190,210,238),1,0.72); outline(main,C.red,5,0.94); gradient(main,245,205)
+local main = make("Frame",{Name="Main",Size=UDim2.fromScale(1,1),BackgroundColor3=C.bg,BackgroundTransparency=0.08,BorderSizePixel=0,ClipsDescendants=true},root)
+round(main,30); outline(main,Color3.fromRGB(170,174,184),1,0.78)
 
-local header = make("Frame",{Size=UDim2.new(1,0,0,58),BackgroundColor3=Color3.fromRGB(44,52,68),BackgroundTransparency=0.22,BorderSizePixel=0},main)
-gradient(header,255,130)
+local header = make("Frame",{Size=UDim2.new(1,0,0,58),BackgroundColor3=Color3.fromRGB(15,16,19),BackgroundTransparency=0.04,BorderSizePixel=0},main)
 make("Frame",{Position=UDim2.new(0,0,1,-1),Size=UDim2.new(1,0,0,1),BackgroundColor3=Color3.fromRGB(190,210,238),BackgroundTransparency=0.68,BorderSizePixel=0},header)
 itext(header,"CXS",34,C.red,C.redDark,UDim2.fromOffset(22,5),UDim2.fromOffset(110,48),3)
 make("Frame",{Position=UDim2.fromOffset(132,14),Size=UDim2.fromOffset(1,30),BackgroundColor3=C.line,BackgroundTransparency=0.55,BorderSizePixel=0},header)
-itext(header,"CXS PANEL  |  iOS GLASS",21,C.text,Color3.fromRGB(80,6,12),UDim2.fromOffset(148,8),UDim2.fromOffset(330,42),2)
+itext(header,"CXS PANEL  ·  iOS MINIMAL",21,C.text,Color3.fromRGB(95,98,106),UDim2.fromOffset(148,8),UDim2.fromOffset(330,42),1)
 
 -- tutorial button
 local tutBtn = make("TextButton",{Position=UDim2.fromOffset(500,14),Size=UDim2.fromOffset(96,30),BackgroundColor3=C.green,Text="TUTORIAL",TextColor3=Color3.new(1,1,1),TextSize=12,Font=Enum.Font.GothamBold,AutoButtonColor=false},header)
@@ -203,9 +202,9 @@ if TUTORIAL_DONE then tutBtn.Visible = false end
 
 -- premium / version (hidden while minimized)
 local hdrExtras = make("Frame",{Size=UDim2.fromScale(1,1),BackgroundTransparency=1},header)
-text(hdrExtras,"♛  Premium",15,C.red,UDim2.new(1,-318,0,12),UDim2.fromOffset(130,34))
+text(hdrExtras,"♛  Premium",15,C.text,UDim2.new(1,-318,0,12),UDim2.fromOffset(130,34))
 make("Frame",{Position=UDim2.new(1,-172,0,16),Size=UDim2.fromOffset(1,26),BackgroundColor3=C.line,BorderSizePixel=0},hdrExtras)
-text(hdrExtras,"v2.1",14,C.text,UDim2.new(1,-160,0,12),UDim2.fromOffset(70,34))
+text(hdrExtras,"v2.2",14,C.text,UDim2.new(1,-160,0,12),UDim2.fromOffset(70,34))
 
 local function headerButton(caption,x,color)
     local _,face = button3d(header,{Position=UDim2.new(1,x,0,12),Size=UDim2.fromOffset(40,34),Text=caption,TextSize=18,TextColor=color or C.text,Color=C.key,Radius=8,Lip=C.redLip})
@@ -217,8 +216,8 @@ local close = headerButton("×",-54,C.red)
 local body = make("Frame",{Position=UDim2.fromOffset(12,68),Size=UDim2.new(1,-24,1,-80),BackgroundTransparency=1},main)
 
 local function panelBox(parent,pos,size)
-    local box = make("Frame",{Position=pos,Size=size,BackgroundColor3=C.panel,BackgroundTransparency=0.18,BorderSizePixel=0},parent)
-    round(box,18); outline(box,Color3.fromRGB(195,214,240),1,0.78); gradient(box,245,205)
+    local box = make("Frame",{Position=pos,Size=size,BackgroundColor3=C.panel,BackgroundTransparency=0.10,BorderSizePixel=0},parent)
+    round(box,22); outline(box,Color3.fromRGB(130,133,140),1,0.88)
     return box
 end
 local sidebar = panelBox(body,UDim2.new(),UDim2.new(0,200,1,0))
@@ -233,10 +232,10 @@ task.spawn(function()
     local ok,image = pcall(function() return Players:GetUserThumbnailAsync(player.UserId,Enum.ThumbnailType.AvatarBust,Enum.ThumbnailSize.Size420x420) end)
     if ok and avatar.Parent then avatar.Image = image end
 end)
-text(profile,player.DisplayName,15,C.red,UDim2.fromOffset(8,122),UDim2.new(1,-16,0,24),true,Enum.TextXAlignment.Center)
+text(profile,player.DisplayName,15,C.text,UDim2.fromOffset(8,122),UDim2.new(1,-16,0,24),true,Enum.TextXAlignment.Center)
 make("Frame",{Position=UDim2.fromOffset(12,148),Size=UDim2.new(1,-24,0,1),BackgroundColor3=C.line,BorderSizePixel=0},profile)
 text(profile,"▦",22,C.red,UDim2.fromOffset(12,154),UDim2.fromOffset(28,30),true,Enum.TextXAlignment.Center)
-text(profile,"Account Age:",10,C.red,UDim2.fromOffset(46,153),UDim2.new(1,-54,0,16))
+text(profile,"Account Age:",10,C.muted,UDim2.fromOffset(46,153),UDim2.new(1,-54,0,16))
 text(profile,tostring(player.AccountAge).." days",13,C.text,UDim2.fromOffset(46,168),UDim2.new(1,-54,0,18))
 
 local ICON = {All="★",Player="☻",Visuals="◉",Combat="⌖",Movement="➤",Teleports="⚑",Misc="⚙",Settings="☰"}
@@ -259,11 +258,11 @@ local function clearPage()
 end
 
 local function section(parent,titleText,x,y,w,h,icon)
-    local box = make("Frame",{Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),BackgroundColor3=C.card,BackgroundTransparency=0.20,BorderSizePixel=0},parent)
-    round(box,17); outline(box,Color3.fromRGB(195,214,240),1,0.78); gradient(box,245,205)
-    text(box,icon or "",16,C.red,UDim2.fromOffset(10,6),UDim2.fromOffset(24,28),true,Enum.TextXAlignment.Center)
-    text(box,titleText,13,C.red,UDim2.fromOffset(38,6),UDim2.new(1,-46,0,28))
-    make("Frame",{Position=UDim2.fromOffset(12,37),Size=UDim2.new(1,-24,0,1),BackgroundColor3=C.line,BackgroundTransparency=0.78,BorderSizePixel=0},box)
+    local box = make("Frame",{Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,h),BackgroundColor3=C.card,BackgroundTransparency=0.06,BorderSizePixel=0},parent)
+    round(box,20); outline(box,Color3.fromRGB(125,128,135),1,0.90)
+    text(box,icon or "",16,C.muted,UDim2.fromOffset(12,6),UDim2.fromOffset(24,28),true,Enum.TextXAlignment.Center)
+    text(box,titleText,13,C.text,UDim2.fromOffset(40,6),UDim2.new(1,-48,0,28))
+    make("Frame",{Position=UDim2.fromOffset(14,37),Size=UDim2.new(1,-28,0,1),BackgroundColor3=C.line,BackgroundTransparency=0.68,BorderSizePixel=0},box)
     return box
 end
 
@@ -453,18 +452,18 @@ end
 ----------------------------------------------------------------- toggles
 local SwitchRefs = {}
 local function makeSwitch(parent,caption,sx,sy)
-    local trk = make("TextButton",{Position=UDim2.fromOffset(sx,sy),Size=UDim2.fromOffset(46,27),BackgroundColor3=C.off,BorderSizePixel=0,Text="",AutoButtonColor=false},parent)
+    local trk = make("TextButton",{Position=UDim2.fromOffset(sx,sy),Size=UDim2.fromOffset(48,28),BackgroundColor3=C.off,BorderSizePixel=0,Text="",AutoButtonColor=false},parent)
     round(trk,20)
-    local trkStroke = outline(trk,Color3.fromRGB(210,220,235),1,0.78)
-    local knobShadow = make("Frame",{Position=UDim2.fromOffset(3,5),Size=UDim2.fromOffset(21,21),BackgroundColor3=Color3.new(0,0,0),BackgroundTransparency=0.68,BorderSizePixel=0},trk); round(knobShadow,20)
-    local knob = make("Frame",{Position=UDim2.fromOffset(3,3),Size=UDim2.fromOffset(21,21),BackgroundColor3=Color3.fromRGB(250,252,255),BorderSizePixel=0},trk); round(knob,20); gradient(knob,255,238); bevel(knob,0.62)
+    local trkStroke = outline(trk,Color3.fromRGB(255,255,255),1,0.94)
+    local knobShadow = make("Frame",{Position=UDim2.fromOffset(3,5),Size=UDim2.fromOffset(22,22),BackgroundColor3=Color3.new(0,0,0),BackgroundTransparency=0.78,BorderSizePixel=0},trk); round(knobShadow,20)
+    local knob = make("Frame",{Position=UDim2.fromOffset(3,3),Size=UDim2.fromOffset(22,22),BackgroundColor3=Color3.fromRGB(250,250,252),BorderSizePixel=0},trk); round(knob,20)
 
     local function apply(on)
-        local info = TweenInfo.new(0.24,Enum.EasingStyle.Back,Enum.EasingDirection.Out)
+        local info = TweenInfo.new(0.22,Enum.EasingStyle.Cubic,Enum.EasingDirection.Out)
         TweenService:Create(trk,info,{BackgroundColor3=on and C.green or C.off}):Play()
-        TweenService:Create(trkStroke,TweenInfo.new(0.2,Enum.EasingStyle.Quad),{Color=on and C.green or Color3.fromRGB(210,220,235)}):Play()
-        TweenService:Create(knob,TweenInfo.new(0.24,Enum.EasingStyle.Back,Enum.EasingDirection.Out),{Position=on and UDim2.fromOffset(22,3) or UDim2.fromOffset(3,3),Size=UDim2.fromOffset(21,21)}):Play()
-        TweenService:Create(knobShadow,TweenInfo.new(0.24,Enum.EasingStyle.Back,Enum.EasingDirection.Out),{Position=on and UDim2.fromOffset(22,5) or UDim2.fromOffset(3,5)}):Play()
+        TweenService:Create(trkStroke,TweenInfo.new(0.2,Enum.EasingStyle.Quad),{Transparency=on and 0.72 or 0.94,Color=Color3.new(1,1,1)}):Play()
+        TweenService:Create(knob,TweenInfo.new(0.22,Enum.EasingStyle.Cubic,Enum.EasingDirection.Out),{Position=on and UDim2.fromOffset(23,3) or UDim2.fromOffset(3,3),Size=UDim2.fromOffset(22,22)}):Play()
+        TweenService:Create(knobShadow,TweenInfo.new(0.22,Enum.EasingStyle.Cubic,Enum.EasingDirection.Out),{Position=on and UDim2.fromOffset(23,5) or UDim2.fromOffset(3,5)}):Play()
     end
     apply(ToggleStates[caption]==true)
     ToggleVisuals[caption] = ToggleVisuals[caption] or {}
@@ -479,7 +478,7 @@ local function fakeToggle(parent,caption,x,y,width)
     local ic = make("Frame",{Position=UDim2.fromOffset(x,y+7),Size=UDim2.fromOffset(12,12),BackgroundTransparency=1},parent)
     round(ic,6); outline(ic,C.red,1.5,0.1)
     local dot = make("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),Size=UDim2.fromOffset(4,4),BackgroundColor3=C.red,BorderSizePixel=0},ic); round(dot,2)
-    text(parent,caption,10,C.text,UDim2.fromOffset(x+18,y),UDim2.fromOffset(width-18-52,ROWH),false)
+    text(parent,caption,11,C.text,UDim2.fromOffset(x+18,y),UDim2.fromOffset(width-18-56,ROWH),false)
     makeSwitch(parent,caption,x+width-46,y+1)
 end
 
@@ -536,8 +535,8 @@ local function renderPage(name)
     if name == "All" then
         local ban = make("Frame",{Size=UDim2.fromOffset(CW,64),BackgroundColor3=C.card,BorderSizePixel=0},currentPage)
         round(ban,11); outline(ban,C.red,1.5,0.15); outline(ban,C.red,7,0.9); gradient(ban,255,150)
-        text(ban,"★",34,C.red,UDim2.fromOffset(16,6),UDim2.fromOffset(46,52),true,Enum.TextXAlignment.Center)
-        text(ban,"All Features",18,C.red,UDim2.fromOffset(74,8),UDim2.new(1,-170,0,26))
+        text(ban,"★",34,C.text,UDim2.fromOffset(16,6),UDim2.fromOffset(46,52),true,Enum.TextXAlignment.Center)
+        text(ban,"All Features",18,C.text,UDim2.fromOffset(74,8),UDim2.new(1,-170,0,26))
         text(ban,"Turns on every Player and Visual feature in one place!",11,C.text,UDim2.fromOffset(74,34),UDim2.new(1,-170,0,20),false)
         makeSwitch(ban,"All Features",CW-60,22)
         local rowH = math.floor((CH - 64 - GAP*2)/2)
@@ -574,9 +573,9 @@ end
 
 for i,name in ipairs(pageNames) do
     local b = make("TextButton",{Name=name.."Nav",Size=UDim2.new(1,0,0,30),BackgroundColor3=C.key,Text="",AutoButtonColor=false,LayoutOrder=i,BorderSizePixel=0},nav)
-    round(b,12)
-    local st = outline(b,Color3.fromRGB(195,214,240),1,0.82)
-    text(b,ICON[name],15,C.red,UDim2.fromOffset(10,0),UDim2.fromOffset(26,30),true,Enum.TextXAlignment.Center)
+    round(b,10)
+    local st = outline(b,Color3.fromRGB(180,182,188),1,0.94)
+    text(b,ICON[name],15,C.muted,UDim2.fromOffset(10,0),UDim2.fromOffset(26,30),true,Enum.TextXAlignment.Center)
     local lb = text(b,name,13,C.muted,UDim2.fromOffset(44,0),UDim2.new(1,-50,1,0),true)
     navButtons[name] = {face=b,stroke=st,label=lb}
     b.Activated:Connect(function() selectPage(name) end)
@@ -585,8 +584,8 @@ end
 local TABW = math.floor((CW - 7*8)/8)
 for i,name in ipairs(pageNames) do
     local b = make("TextButton",{Name=name.."Tab",Position=UDim2.fromOffset((i-1)*(TABW+8),2),Size=UDim2.fromOffset(TABW,40),BackgroundColor3=C.key,Text="",AutoButtonColor=false,BorderSizePixel=0},tabBar)
-    round(b,13)
-    local st = outline(b,Color3.fromRGB(195,214,240),1,0.82)
+    round(b,14)
+    local st = outline(b,Color3.fromRGB(180,182,188),1,0.94)
     local lb = text(b,ICON[name].."  "..name,12,C.muted,UDim2.new(),UDim2.fromScale(1,1),true,Enum.TextXAlignment.Center)
     tabButtons[name] = {face=b,stroke=st,label=lb}
     b.Activated:Connect(function() selectPage(name) end)
@@ -595,7 +594,7 @@ end
 local footer = make("Frame",{Position=UDim2.new(0,8,1,-62),Size=UDim2.new(1,-16,0,54),BackgroundColor3=C.card,BorderSizePixel=0},sidebar)
 round(footer,15); outline(footer,Color3.fromRGB(195,214,240),1,0.78); gradient(footer,245,205)
 text(footer,"➤",24,C.red,UDim2.fromOffset(10,10),UDim2.fromOffset(34,34),true,Enum.TextXAlignment.Center)
-text(footer,"Update Channel:",9,C.red,UDim2.fromOffset(50,8),UDim2.new(1,-56,0,14))
+text(footer,"Update Channel:",9,C.muted,UDim2.fromOffset(50,8),UDim2.new(1,-56,0,14))
 footerStatus = text(footer,"N MODS",16,C.text,UDim2.fromOffset(50,22),UDim2.new(1,-56,0,24))
 
 selectPage("All")
